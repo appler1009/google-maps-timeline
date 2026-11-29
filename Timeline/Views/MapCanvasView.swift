@@ -745,7 +745,7 @@ struct SelectionCard: View {
     @State private var addingStayOn: Date?
     /// The stay whose "Move to another place" was chosen.
     @State private var movingVisit: TimelineVisit?
-    /// The stay whose "Remove this stay" was chosen, waiting on confirmation.
+    /// The stay chosen for removal, waiting on confirmation.
     @State private var pendingRemoval: StayRemoval?
     /// The place whose "Set location…" was chosen, from the map rather than the
     /// sidebar — correcting a pin is most natural while looking at it.
@@ -844,7 +844,7 @@ struct SelectionCard: View {
         .moveVisitSheet(visit: $movingVisit, store: store)
         .setPlaceLocationSheet(placeID: $relocatingPlaceID, store: store)
         .confirmationDialog(
-            pendingRemoval.map { "Remove \($0.placeName)?" } ?? "Remove this stay?",
+            pendingRemoval?.title ?? "Remove this stay?",
             isPresented: Binding(
                 get: { pendingRemoval != nil },
                 set: { if !$0 { pendingRemoval = nil } }
@@ -854,7 +854,11 @@ struct SelectionCard: View {
             Button("Remove", role: .destructive) {
                 guard let pending = pendingRemoval else { return }
                 pendingRemoval = nil
-                store.removeVisits(pending.visitIDs, clearOpenStop: pending.includesOpen)
+                if pending.keepsStay {
+                    store.unnameVisits(pending.visitIDs)
+                } else {
+                    store.removeVisits(pending.visitIDs, clearOpenStop: pending.includesOpen)
+                }
             }
             .accessibilityIdentifier("confirm-remove-stay")
             Button("Cancel", role: .cancel) { pendingRemoval = nil }
@@ -1283,7 +1287,8 @@ struct SelectionCard: View {
         return parts.joined(separator: " · ")
     }
 
-    /// Long-press (or right-click) a stay to move it, or to take it off the day.
+    /// Long-press (or right-click) a stay to move it, or to remove it: a named
+    /// stay loses its name first, and an unnamed one comes off the day.
     /// A gap filled in from the absence of travel has no row, so it cannot be removed.
     @ViewBuilder
     private func stayActions(
@@ -1302,7 +1307,7 @@ struct SelectionCard: View {
             Button("Move to another place…") { movingVisit = representative }
         }
         if let removal = stayRemoval(for: visits, includeDate: includeDate) {
-            Button("Remove this stay", role: .destructive) {
+            Button(removal.keepsStay ? "Remove this stay" : "Remove unnamed stay", role: .destructive) {
                 // The menu is still dismissing. Presenting the confirmation in
                 // the same turn drops it.
                 Task { @MainActor in pendingRemoval = removal }
@@ -1314,19 +1319,28 @@ struct SelectionCard: View {
     private func stayRemoval(for visits: [TimelineVisit], includeDate: Bool) -> StayRemoval? {
         let editable = visits.filter { !$0.isDerived }
         guard let earliest = editable.min(by: { $0.start < $1.start }) else { return nil }
-        let name = placeTitle(earliest)
+        let keepsStay = store.isNamed(placeKey: earliest.placeKey, semanticType: earliest.semanticType)
         let when = earliest.start.formatted(
             date: includeDate ? .abbreviated : .omitted,
             time: .shortened
         )
-        let off = includeDate ? "the timeline" : "this day"
-        let summary = editable.count == 1
-            ? "\(when) comes off \(off)."
-            : "These \(editable.count) stays come off \(off)."
+        let list = includeDate ? "the timeline" : "this day"
+        let one = editable.count == 1
+        let summary: String
+        if keepsStay {
+            summary = one
+                ? "\(when) stays on \(list) as an unnamed stay, which you can remove too."
+                : "These \(editable.count) stays remain on \(list) without a name. You can remove them too."
+        } else {
+            summary = one
+                ? "\(when) comes off \(list)."
+                : "These \(editable.count) stays come off \(list)."
+        }
         return StayRemoval(
             visitIDs: editable.map(\.id),
-            placeName: name,
+            title: keepsStay ? "Remove \(placeTitle(earliest))?" : "Remove unnamed stay?",
             summary: summary,
+            keepsStay: keepsStay,
             includesOpen: editable.contains(where: \.isOpen)
         )
     }
@@ -1345,11 +1359,13 @@ struct SelectionCard: View {
     }
 }
 
-/// A stay the user asked to take off the day, waiting on confirmation.
+/// A stay the user asked to remove, waiting on confirmation.
 private struct StayRemoval {
     var visitIDs: [String]
-    var placeName: String
+    var title: String
     var summary: String
+    /// True for a named stay: only its name goes.
+    var keepsStay: Bool
     var includesOpen: Bool
 }
 

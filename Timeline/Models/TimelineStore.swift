@@ -211,7 +211,14 @@ final class TimelineStore {
         {
             return title
         }
-        return "Unnamed place"
+        return Self.unnamedPlace
+    }
+
+    private static let unnamedPlace = "Unnamed place"
+
+    /// Whether a stay shows a name, as opposed to "Unnamed place".
+    func isNamed(placeKey: String, semanticType: String?) -> Bool {
+        displayName(placeKey: placeKey, semanticType: semanticType) != Self.unnamedPlace
     }
 
     func canRename(_ place: PlaceRecord) -> Bool {
@@ -382,6 +389,9 @@ final class TimelineStore {
         }
         if let title = TimelineParser.semanticTitle(placesByID[fromKey]?.semanticType) {
             return title
+        }
+        if Geo.isDetachedPlaceKey(fromKey) {
+            return Self.unnamedPlace
         }
         if fromKey.contains(",") {
             return "Place at \(fromKey)"
@@ -967,6 +977,23 @@ final class TimelineStore {
             }
             await refreshPlaceIdentity()
             TimelineLog.info("stay moved", ["visit": visitID, "placeKey": placeKey])
+            isLoading = false
+            noteLibraryChanged()
+            refreshFromLibrary()
+        }
+    }
+
+    /// Keep these stays on their day, without the place name they carry.
+    func unnameVisits(_ ids: [String]) {
+        let unique = Array(Set(ids.filter { !$0.isEmpty }))
+        guard !unique.isEmpty else { return }
+        // Runs are keyed by their stays and place, both about to change.
+        if let hovered = hoveredVisitID, unique.contains(hovered) { hoveredVisitID = nil }
+        if let selected = selectedVisitID, unique.contains(selected) { selectedVisitID = nil }
+        isLoading = true
+        Task {
+            let key = try? await database.detachVisits(ids: unique)
+            TimelineLog.info("stays unnamed", ["count": "\(unique.count)", "placeKey": key ?? ""])
             isLoading = false
             noteLibraryChanged()
             refreshFromLibrary()

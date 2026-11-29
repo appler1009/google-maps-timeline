@@ -583,6 +583,78 @@ actor TimelineDatabase {
             && text(statement, 1) == Self.removedByHand
     }
 
+    /// Take the name off stays without taking them off their day.
+    ///
+    /// They move together to a new place with no name and no type, so other
+    /// stays at the old place keep theirs. Returns that place's key, or nil
+    /// when none of the stays has a row.
+    @discardableResult
+    func detachVisits(ids: [String], now: Date = Date()) throws -> String? {
+        guard let db else { return nil }
+        let key = Geo.detachedPlaceKey()
+        let open = try openStop()
+        let openID = open.map { PlaceClusterer.visitID(start: $0.stop.start) }
+        var detached = 0
+        try exec("BEGIN IMMEDIATE")
+        do {
+            for id in ids where !id.isEmpty {
+                try rememberVisit(id: id, change: .moved, reason: Self.removedByHand, now: now, db: db)
+                // origin_place_id too, or unmerging the old place would take
+                // the stay back.
+                try exec(
+                    """
+                    UPDATE visits
+                    SET place_id = \(quote(key)), place_key = \(quote(key)),
+                        semantic_type = NULL, origin_place_id = NULL
+                    WHERE id = \(quote(id))
+                    """
+                )
+                guard sqlite3_changes(db) > 0 else { continue }
+                detached += 1
+                try logChange(.visit, id)
+                try ensurePlaceRow(
+                    id: key,
+                    coordinate: try visitCoordinate(id: id, db: db),
+                    semanticType: nil,
+                    db: db
+                )
+                // The departure closes the stay under the key held here.
+                if id == openID {
+                    try exec("UPDATE open_visit SET place_key = \(quote(key))")
+                }
+            }
+            try exec("COMMIT")
+        } catch {
+            sqlite3_exec(db, "ROLLBACK", nil, nil, nil)
+            throw error
+        }
+        return detached > 0 ? key : nil
+    }
+
+    private func visitCoordinate(id: String, db: OpaquePointer) throws -> CLLocationCoordinate2D? {
+        var statement: OpaquePointer?
+        defer { sqlite3_finalize(statement) }
+        guard sqlite3_prepare_v2(db, "SELECT lat, lon FROM visits WHERE id = ?", -1, &statement, nil) == SQLITE_OK else {
+            throw TimelineDatabaseError.execute(errmsg())
+        }
+        sqlite3_bind_text(statement, 1, id, -1, Self.transient)
+        guard sqlite3_step(statement) == SQLITE_ROW else { return nil }
+        return coordinate(statement, lat: 0, lon: 1)
+    }
+
+    /// The unnamed place a stay was moved to by `detachVisits`, if it is still there.
+    private func detachedPlaceKey(visitID: String) throws -> String? {
+        guard let db else { return nil }
+        var statement: OpaquePointer?
+        defer { sqlite3_finalize(statement) }
+        guard sqlite3_prepare_v2(db, "SELECT place_id FROM visits WHERE id = ?", -1, &statement, nil) == SQLITE_OK else {
+            throw TimelineDatabaseError.execute(errmsg())
+        }
+        sqlite3_bind_text(statement, 1, visitID, -1, Self.transient)
+        guard sqlite3_step(statement) == SQLITE_ROW, let key = text(statement, 0) else { return nil }
+        return Geo.isDetachedPlaceKey(key) ? key : nil
+    }
+
     /// Take a stay out of the timeline without destroying it.
     @discardableResult
     func deleteVisit(id: String, reason: String? = nil, now: Date = Date()) throws -> Bool {
@@ -1211,6 +1283,8 @@ actor TimelineDatabase {
             guard CLLocationCoordinate2DIsValid(coordinate) else { continue }
             let count = Int(sqlite3_column_int64(statement, 3))
             let named = sqlite3_column_int64(statement, 4) == 1
+            // A stay whose name was removed is not somewhere to file new ones.
+            if Geo.isDetachedPlaceKey(key), !named { continue }
             if let existing = anchors[key] {
                 anchors[key] = PlaceAnchor(
                     placeKey: key,
@@ -2864,6 +2938,8 @@ actor TimelineDatabase {
                 place_id = excluded.place_id,
                 is_open = excluded.is_open,
                 semantic_type = CASE
+                    -- A name taken off by hand takes the type with it.
+                    WHEN excluded.place_id LIKE 'detached:%' THEN NULL
                     WHEN excluded.semantic_type IS NOT NULL
                          AND excluded.semantic_type NOT IN ('', 'Unknown', 'unknown')
                     THEN excluded.semantic_type
@@ -2881,6 +2957,15 @@ actor TimelineDatabase {
         }
         for visit in visits {
             if !replacingRemoval, try wasRemovedByHand(id: visit.id) { continue }
+            // The same arrival delivered again, or the same export imported
+            // again, still names the old place. Another device is believed: the
+            // stay may have been named there since.
+            var placeKey = visit.placeKey
+            if changeOrigin == .local, !replacingRemoval,
+               let kept = try detachedPlaceKey(visitID: visit.id) {
+                placeKey = kept
+            }
+            let semanticType = Geo.isDetachedPlaceKey(placeKey) ? nil : visit.semanticType
             sqlite3_reset(statement)
             sqlite3_clear_bindings(statement)
             sqlite3_bind_text(statement, 1, visit.id, -1, Self.transient)
@@ -2893,8 +2978,8 @@ actor TimelineDatabase {
                 sqlite3_bind_null(statement, 4)
                 sqlite3_bind_null(statement, 5)
             }
-            sqlite3_bind_text(statement, 6, visit.placeKey, -1, Self.transient)
-            if let type = visit.semanticType {
+            sqlite3_bind_text(statement, 6, placeKey, -1, Self.transient)
+            if let type = semanticType {
                 sqlite3_bind_text(statement, 7, type, -1, Self.transient)
             } else {
                 sqlite3_bind_null(statement, 7)
@@ -2903,15 +2988,15 @@ actor TimelineDatabase {
             // Every stay points at a place from the moment it is written. Leaving
             // that to the migration meant a stay recorded in the background had
             // no place until the app was next opened.
-            sqlite3_bind_text(statement, 9, visit.placeKey, -1, Self.transient)
+            sqlite3_bind_text(statement, 9, placeKey, -1, Self.transient)
             sqlite3_bind_int64(statement, 10, visit.isOpen ? 1 : 0)
             guard sqlite3_step(statement) == SQLITE_DONE else {
                 throw TimelineDatabaseError.execute(errmsg())
             }
             try ensurePlaceRow(
-                id: visit.placeKey,
+                id: placeKey,
                 coordinate: visit.coordinate,
-                semanticType: visit.semanticType,
+                semanticType: semanticType,
                 db: db
             )
             try logChange(.visit, visit.id)

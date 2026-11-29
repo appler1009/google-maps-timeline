@@ -139,9 +139,9 @@ enum TimelineRecordMapper {
             record[Field.latitude] = coordinate.latitude as NSNumber
             record[Field.longitude] = coordinate.longitude as NSNumber
         }
-        if let type = visit.semanticType {
-            record[Field.semanticType] = type as NSString
-        }
+        // Assigned even when nil, so a type taken off the stay is cleared on the
+        // server rather than left to follow the stay to its next place.
+        record[Field.semanticType] = visit.semanticType.map { $0 as NSString }
         // A stay still going on, whose end is only where it had got to when
         // this was sent. The other device grows it against its own clock.
         record[Field.isOpen] = visit.isOpen ? 1 as NSNumber : nil
