@@ -59,6 +59,8 @@ enum TimelineReconciler {
         for candidate in pairs(device: device, imported: imported).sorted(by: { $0.overlap > $1.overlap }) {
             guard isGooglePlaceID(candidate.importedKey) else { continue }
             guard candidate.deviceKey != candidate.importedKey else { continue }
+            // Its name was taken off by hand; an import must not put one back.
+            guard !Geo.isDetachedPlaceKey(candidate.deviceKey) else { continue }
             guard !claimed.contains(candidate.deviceKey) else { continue }
             claimed.insert(candidate.deviceKey)
             plan.placeAliases[candidate.deviceKey] = candidate.importedKey
@@ -94,7 +96,7 @@ enum TimelineReconciler {
     /// an identity than the device's own key — only a real place id is worth
     /// folding into.
     static func isGooglePlaceID(_ key: String) -> Bool {
-        !key.isEmpty && !key.contains(",")
+        !key.isEmpty && !key.contains(",") && !Geo.isDetachedPlaceKey(key)
     }
 
     private struct Candidate {

@@ -711,6 +711,25 @@ final class TimelineRecorderTests: XCTestCase {
         XCTAssertEqual(after.map(\.id), [id])
     }
 
+    /// The second step: the unnamed stay can then come off altogether.
+    func testAnUnnamedStayCanThenBeRemoved() async throws {
+        let (recorder, _, _, database, url) = makeRecorder()
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        let reported = stop(start: start, minutes: 4)
+        await recorder.handle(stop: reported)
+        let recorded = try await database.loadBatch()?.visits.first
+        let id = try XCTUnwrap(recorded?.id)
+        _ = try await database.detachVisits(ids: [id])
+        let removed = try await database.deleteVisit(id: id, reason: TimelineDatabase.removedByHand)
+        XCTAssertTrue(removed)
+
+        await recorder.handle(stop: reported)
+        let after = try await database.loadBatch()?.visits ?? []
+        XCTAssertTrue(after.isEmpty)
+    }
+
     func testAnOpenStayRemovedByHandDoesNotReopen() async throws {
         let (recorder, _, _, database, url) = makeRecorder()
         defer { try? FileManager.default.removeItem(at: url) }
@@ -728,6 +747,107 @@ final class TimelineRecorderTests: XCTestCase {
         XCTAssertNil(open)
         let after = try await database.loadBatch()?.visits ?? []
         XCTAssertTrue(after.isEmpty)
+    }
+
+    /// Removing a named stay leaves the stay, at a place with no name, and
+    /// other stays at the old place keep theirs.
+    func testUnnamingAStayKeepsItAndLeavesTheOldPlaceNamed() async throws {
+        let (recorder, _, _, database, url) = makeRecorder()
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        await recorder.handle(stop: stop(start: start, minutes: 30))
+        await recorder.handle(stop: stop(start: start.addingTimeInterval(7_200), minutes: 30))
+        let before = try await database.loadBatch()?.visits.sorted { $0.start < $1.start } ?? []
+        let oldKey = try XCTUnwrap(before.first?.placeKey)
+        try await database.setPlaceName(placeKey: oldKey, name: "Cafe")
+
+        try await database.clearChangeLog()
+        let detached = try await database.detachVisits(ids: [before[0].id])
+        let key = try XCTUnwrap(detached)
+        XCTAssertNotEqual(key, oldKey)
+        let queued = try await database.pendingChanges()
+        XCTAssertEqual(queued.map(\.rowID), [before[0].id], "the other devices have to learn of it")
+
+        let after = try await database.loadBatch()?.visits.sorted { $0.start < $1.start } ?? []
+        XCTAssertEqual(after.map(\.id), before.map(\.id))
+        XCTAssertEqual(after.map(\.placeKey), [key, oldKey])
+        let names = try await database.loadPlaces()
+        XCTAssertNil(names[key]?.name)
+        XCTAssertEqual(names[oldKey]?.name, "Cafe")
+        let anchors = try await database.placeAnchors()
+        XCTAssertEqual(anchors.map(\.placeKey), [oldKey], "new stays are not filed at the unnamed one")
+    }
+
+    func testAnUnnamedStayStaysUnnamedWhenItsArrivalIsDeliveredAgain() async throws {
+        let (recorder, _, _, database, url) = makeRecorder()
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        let reported = stop(start: start, minutes: 30)
+        await recorder.handle(stop: reported)
+        let recorded = try await database.loadBatch()?.visits.first
+        let visit = try XCTUnwrap(recorded)
+        let detached = try await database.detachVisits(ids: [visit.id])
+
+        await recorder.handle(stop: reported)
+        try await database.upsert(
+            batch: TimelineBatch(
+                visits: [
+                    TimelineVisit(
+                        id: visit.id, start: visit.start, end: visit.end,
+                        coordinate: visit.coordinate, semanticType: "Home", placeKey: visit.placeKey
+                    )
+                ],
+                activities: [], paths: []
+            ),
+            sourceName: "again.json"
+        )
+
+        let after = try await database.loadBatch()?.visits ?? []
+        XCTAssertEqual(after.map(\.placeKey), [detached])
+        XCTAssertNil(after.first?.semanticType)
+    }
+
+    func testAnOpenStayUnnamedClosesStillUnnamed() async throws {
+        let (recorder, _, _, database, url) = makeRecorder()
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        await recorder.handle(stop: stop(start: start, minutes: nil))
+        let recorded = try await database.loadBatch()?.visits.first
+        let id = try XCTUnwrap(recorded?.id)
+        let detached = try await database.detachVisits(ids: [id])
+        let open = try await database.openStop()
+        XCTAssertEqual(open?.placeKey, detached)
+
+        await recorder.handle(stop: stop(start: start, minutes: 90))
+        let after = try await database.loadBatch()?.visits ?? []
+        XCTAssertEqual(after.map(\.id), [id])
+        XCTAssertEqual(after.map(\.placeKey), [detached])
+        XCTAssertEqual(after.first?.isOpen, false)
+    }
+
+    /// A stay named on another device after it was unnamed here is believed,
+    /// and so is putting the old version back.
+    func testAnUnnamedStayCanBeNamedFromElsewhereOrRestored() async throws {
+        let (recorder, _, _, database, url) = makeRecorder()
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        await recorder.handle(stop: stop(start: start, minutes: 30))
+        let recorded = try await database.loadBatch()?.visits.first
+        let visit = try XCTUnwrap(recorded)
+
+        _ = try await database.detachVisits(ids: [visit.id])
+        try await database.restoreVisit(id: visit.id)
+        let restored = try await database.loadBatch()?.visits ?? []
+        XCTAssertEqual(restored.map(\.placeKey), [visit.placeKey])
+
+        _ = try await database.detachVisits(ids: [visit.id])
+        try await database.applyRemote(TimelineBatch(visits: [visit], activities: [], paths: []))
+        let remote = try await database.loadBatch()?.visits ?? []
+        XCTAssertEqual(remote.map(\.placeKey), [visit.placeKey])
     }
 
     func testAnOpenStayIsHeldThenClosedAgainstTheSamePlace() async throws {
@@ -978,6 +1098,17 @@ final class TimelineReconcilerTests: XCTestCase {
         let device = [visit(id: "d1", placeKey: "49.2765,-123.0680", offsetHours: 0, hours: 2)]
         let imported = [visit(id: "g1", placeKey: "49.2764,-123.0681", offsetHours: 0.5, hours: 1)]
         XCTAssertTrue(TimelineReconciler.plan(device: device, imported: imported).placeAliases.isEmpty)
+    }
+
+    func testAnImportDoesNotNameAStayThatWasUnnamed() {
+        let key = Geo.detachedPlaceKey()
+        let unnamed = [visit(id: "d1", placeKey: key, offsetHours: 0, hours: 2)]
+        let imported = [visit(id: "g1", placeKey: "ChIJ_home", offsetHours: 0, hours: 2)]
+        XCTAssertTrue(TimelineReconciler.plan(device: unnamed, imported: imported).placeAliases.isEmpty)
+        // Nor is its place one for another recording to be folded into.
+        let device = [visit(id: "d2", placeKey: "49.2765,-123.0680", offsetHours: 0, hours: 2)]
+        let alsoUnnamed = [visit(id: "g2", placeKey: key, offsetHours: 0, hours: 2)]
+        XCTAssertTrue(TimelineReconciler.plan(device: device, imported: alsoUnnamed).placeAliases.isEmpty)
     }
 
     func testTheLongerOverlapClaimsTheDeviceKey() {

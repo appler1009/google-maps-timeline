@@ -52,6 +52,14 @@ enum Geo {
         return String(format: "%.4f,%.4f", coordinate.latitude, coordinate.longitude)
     }
 
+    private static let detachedPlacePrefix = "detached:"
+
+    /// A place made for stays whose name was taken off by hand. Not built from
+    /// the coordinate, which would often be the key of the place just removed.
+    static func detachedPlaceKey() -> String { detachedPlacePrefix + UUID().uuidString }
+
+    static func isDetachedPlaceKey(_ key: String) -> Bool { key.hasPrefix(detachedPlacePrefix) }
+
     static func segmentID(_ parts: String...) -> String {
         var hasher = SHA256()
         for part in parts {
