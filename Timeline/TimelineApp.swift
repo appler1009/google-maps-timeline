@@ -11,6 +11,11 @@ struct TimelineApp: App {
 
     init() {
         TimelineLog.start()
+        #if os(iOS)
+        // Set before the scene exists. A tap that launches the app delivers
+        // its response as soon as there is a delegate, which is earlier than onAppear.
+        VisitNotifier.shared.start()
+        #endif
     }
 
     var body: some Scene {

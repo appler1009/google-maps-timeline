@@ -11,6 +11,8 @@ import MapKit
 struct AddVisitView: View {
     let day: Date
     let store: TimelineStore
+    /// Set when this sheet is naming a stay the phone already recorded.
+    var recordedStay: RecordedStaySeed? = nil
     var onDone: () -> Void
 
     @State private var suggester = PlaceNameSuggester()
@@ -71,9 +73,15 @@ struct AddVisitView: View {
                     } footer: {
                         if chosenCoordinate == nil && !isGuessing {
                             Text("Could not find where this place is. Pick another result.")
+                        } else if chosenCoordinate == nil {
+                            Text("Finding where this place is…")
                         } else if !timesAreInOrder {
                             Text("Left is before Arrived. Set the times in order.")
                                 .foregroundStyle(Palette.copper)
+                        } else if recordedStay != nil && runsPastMidnight {
+                            Text("This runs past midnight, so it shows on both days.")
+                        } else if recordedStay != nil {
+                            Text("This stay was already recorded. Saving names it.")
                         } else if runsPastMidnight {
                             Text("This runs past midnight, so it shows on both days. \(timingExplanation)")
                         } else {
@@ -85,7 +93,7 @@ struct AddVisitView: View {
                 }
             }
             .formStyle(.grouped)
-            .navigationTitle("Add a Stay")
+            .navigationTitle(recordedStay == nil ? "Add a Stay" : "Name this Stay")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
@@ -95,7 +103,7 @@ struct AddVisitView: View {
                         .keyboardShortcut(.cancelAction)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Add", action: save)
+                    Button(recordedStay == nil ? "Add" : "Save", action: save)
                         .disabled(chosen == nil || chosenCoordinate == nil || !timesAreInOrder)
                         .accessibilityIdentifier("add-visit-save")
                 }
@@ -154,6 +162,19 @@ struct AddVisitView: View {
     }
 
     private func configureSearch() {
+        if let recordedStay {
+            start = recordedStay.start
+            end = recordedStay.end
+            let centre = recordedStay.coordinate
+            suggester.configure(
+                around: centre,
+                searchingNear: [centre],
+                excludingPlaceID: recordedStay.placeKey,
+                visitedPlaces: store.visitedPlaceNameCandidates(excluding: recordedStay.placeKey)
+            )
+            searchFocused = true
+            return
+        }
         let centre = store.day(for: day)?.region.center
             ?? store.parsed?.places.compactMap(\.coordinate).first
             ?? CLLocationCoordinate2D(latitude: 49.25, longitude: -123.12)
@@ -185,10 +206,14 @@ struct AddVisitView: View {
                 return
             }
             chosenCoordinate = coordinate
-            let guess = await store.suggestedTiming(for: coordinate, on: day)
-            start = guess.start
-            end = guess.end
-            basis = guess.basis
+            // The phone already knows when this stay happened. Guessing from the
+            // day's movement would overwrite those times with a different window.
+            if recordedStay == nil {
+                let guess = await store.suggestedTiming(for: coordinate, on: day)
+                start = guess.start
+                end = guess.end
+                basis = guess.basis
+            }
             isGuessing = false
         }
     }
@@ -197,13 +222,24 @@ struct AddVisitView: View {
         // Never fall back to the middle of the map: a stay placed there did not
         // happen anywhere.
         guard let chosen, let coordinate = chosenCoordinate, timesAreInOrder else { return }
-        store.addVisit(
-            name: chosen.title,
-            coordinate: coordinate,
-            start: start,
-            end: end,
-            mergingInto: chosen.targetPlaceID
-        )
+        if let recordedStay {
+            store.placeRecordedStay(
+                visitID: recordedStay.visitID,
+                name: chosen.title,
+                coordinate: coordinate,
+                start: start,
+                end: end,
+                mergingInto: chosen.targetPlaceID
+            )
+        } else {
+            store.addVisit(
+                name: chosen.title,
+                coordinate: coordinate,
+                start: start,
+                end: end,
+                mergingInto: chosen.targetPlaceID
+            )
+        }
         onDone()
     }
 }

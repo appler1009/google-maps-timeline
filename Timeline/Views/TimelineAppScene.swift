@@ -22,6 +22,9 @@ struct TimelineAppScene: View {
     @State private var showingCompactMap = false
     @State private var trackingSettingsPresented = false
     @State private var renamingPlaceID: String?
+    /// A regular tap on a visit notification. Held as an item so the sheet
+    /// always has a body, even before the library has loaded the place.
+    @State private var namingRecordedStay: RecordedStayPresentation?
     #endif
 
     var body: some View {
@@ -48,6 +51,17 @@ struct TimelineAppScene: View {
                 TrackingSettingsView(store: store)
             }
             .placeRenameSheet(placeID: $renamingPlaceID, store: store)
+            .sheet(item: $namingRecordedStay) { request in
+                AddVisitView(
+                    day: request.day,
+                    store: store,
+                    recordedStay: request.seed
+                ) {
+                    namingRecordedStay = nil
+                }
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+            }
             .onReceive(NotificationCenter.default.publisher(for: .timelineLibraryChanged)) { _ in
                 store.refreshFromLibrary()
             }
@@ -228,14 +242,14 @@ struct TimelineAppScene: View {
     /// well be what launched the app.
     private func applyPendingVisitChoice() {
         guard let choice = VisitNotifier.shared.takePendingChoice() else { return }
+        if choice.opensAddVisit {
+            namingRecordedStay = RecordedStayPresentation(seed: choice.recordedStay)
+            return
+        }
         if let target = choice.mergeInto {
             store.mergePlace(from: choice.placeKey, into: target)
         } else if let name = choice.name {
             store.applyRecordedPlaceName(name, forPlaceKey: choice.placeKey)
-        }
-        if choice.opensRenameSheet {
-            store.refreshFromLibrary()
-            renamingPlaceID = choice.placeKey
         }
     }
     #endif
@@ -469,6 +483,22 @@ private func bringWindowOnscreen() {
         }
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+    }
+}
+#endif
+
+#if os(iOS)
+/// Presented when a visit notification is tapped. The seed is missing only for
+/// a notification sent before the stay was included in the payload.
+private struct RecordedStayPresentation: Identifiable {
+    let id = UUID()
+    var seed: RecordedStaySeed?
+
+    var day: Date {
+        if let seed {
+            return Calendar.current.startOfDay(for: seed.start)
+        }
+        return Calendar.current.startOfDay(for: Date())
     }
 }
 #endif

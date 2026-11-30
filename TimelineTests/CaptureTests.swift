@@ -1,4 +1,5 @@
 import CoreLocation
+import UserNotifications
 import XCTest
 @testable import Timeline
 
@@ -343,6 +344,68 @@ final class VisitNotificationPolicyTests: XCTestCase {
         XCTAssertEqual(VisitNotificationPolicy.durationPhrase(47 * 60), "47 minutes")
         XCTAssertEqual(VisitNotificationPolicy.durationPhrase(60 * 60), "1 hour")
         XCTAssertEqual(VisitNotificationPolicy.durationPhrase(95 * 60), "1h 35m")
+    }
+}
+
+final class VisitNotificationTapTests: XCTestCase {
+    private let start = Date(timeIntervalSince1970: 1_700_000_000)
+
+    private func payload() -> [AnyHashable: Any] {
+        [
+            VisitNotificationPayload.placeKey: "pk",
+            VisitNotificationPayload.titles: ["Rain or Shine", "Home"],
+            VisitNotificationPayload.targets: ["place-rain", ""],
+            VisitNotificationPayload.visitID: "dv-1",
+            VisitNotificationPayload.start: start.timeIntervalSince1970,
+            VisitNotificationPayload.end: start.addingTimeInterval(3600).timeIntervalSince1970,
+            VisitNotificationPayload.latitude: NSNumber(value: 49.28),
+            VisitNotificationPayload.longitude: NSNumber(value: -123.12),
+        ]
+    }
+
+    func testARegularTapOpensTheRecordedStay() {
+        let decision = VisitNotificationPayload.decision(
+            action: UNNotificationDefaultActionIdentifier,
+            info: payload()
+        )
+        XCTAssertEqual(decision?.opensAddVisit, true)
+        XCTAssertNil(decision?.name)
+        XCTAssertEqual(decision?.recordedStay?.visitID, "dv-1")
+        XCTAssertEqual(decision?.recordedStay?.placeKey, "pk")
+        XCTAssertEqual(decision?.recordedStay?.start, start)
+        XCTAssertEqual(decision?.recordedStay?.coordinate.latitude ?? 0, 49.28, accuracy: 0.0001)
+    }
+
+    func testSomethingElseOpensTheSameStay() {
+        let decision = VisitNotificationPayload.decision(action: "other", info: payload())
+        XCTAssertEqual(decision?.opensAddVisit, true)
+        XCTAssertEqual(decision?.recordedStay?.visitID, "dv-1")
+    }
+
+    func testAGuessNamesThePlaceWithoutOpeningTheSheet() {
+        let decision = VisitNotificationPayload.decision(action: "guess.0", info: payload())
+        XCTAssertEqual(decision?.opensAddVisit, false)
+        XCTAssertEqual(decision?.name, "Rain or Shine")
+        XCTAssertEqual(decision?.mergeInto, "place-rain")
+        XCTAssertNil(decision?.recordedStay)
+    }
+
+    func testDismissingDoesNothing() {
+        XCTAssertNil(
+            VisitNotificationPayload.decision(
+                action: UNNotificationDismissActionIdentifier,
+                info: payload()
+            )
+        )
+    }
+
+    func testANotificationWithoutTheStayStillOpensTheSheet() {
+        let decision = VisitNotificationPayload.decision(
+            action: UNNotificationDefaultActionIdentifier,
+            info: [VisitNotificationPayload.placeKey: "pk"]
+        )
+        XCTAssertEqual(decision?.opensAddVisit, true)
+        XCTAssertNil(decision?.recordedStay)
     }
 }
 

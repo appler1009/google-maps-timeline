@@ -339,6 +339,7 @@ final class TimelineRecorder {
             await VisitNotifier.shared.notify(
                 stop: stop,
                 placeKey: match.placeKey,
+                visitID: PlaceClusterer.visitID(start: stop.start),
                 guesses: guesses,
                 areaHint: area
             )

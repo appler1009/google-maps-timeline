@@ -952,6 +952,68 @@ final class TimelineStore {
         }
     }
 
+    /// Name a stay the phone already recorded, from the notification's add-stay sheet.
+    ///
+    /// The row keeps its id. Saving moves it onto the chosen place and keeps the
+    /// times unless they were edited. If the row is already gone, this records
+    /// what was just entered so the name is not lost.
+    func placeRecordedStay(
+        visitID: String,
+        name: String,
+        coordinate: CLLocationCoordinate2D,
+        start: Date,
+        end: Date,
+        mergingInto targetPlaceID: String? = nil
+    ) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let placeKey = targetPlaceID ?? Geo.placeKey(id: nil, coordinate: coordinate)
+        let resolvedEnd = max(end, start.addingTimeInterval(60))
+        isLoading = true
+        Task {
+            let updated = (try? await database.setVisitTimes(
+                id: visitID,
+                start: start,
+                end: resolvedEnd
+            )) == true
+            if updated {
+                try? await database.moveVisit(id: visitID, toPlaceKey: placeKey)
+                if targetPlaceID == nil, !trimmed.isEmpty {
+                    try? await database.setPlaceName(placeKey: placeKey, name: trimmed)
+                    await pushPlaceIdentityToCloud()
+                }
+                TimelineLog.info(
+                    "recorded stay named",
+                    ["visit": visitID, "placeKey": placeKey]
+                )
+            } else {
+                let visit = TimelineVisit(
+                    id: Geo.segmentID("mv", Geo.millis(start), placeKey),
+                    start: start,
+                    end: resolvedEnd,
+                    coordinate: coordinate,
+                    semanticType: nil,
+                    placeKey: placeKey
+                )
+                try? await database.record(
+                    batch: TimelineBatch(visits: [visit], activities: [], paths: []),
+                    source: .manual
+                )
+                if !trimmed.isEmpty, targetPlaceID == nil {
+                    try? await database.setPlaceName(placeKey: placeKey, name: trimmed)
+                    await pushPlaceIdentityToCloud()
+                }
+                TimelineLog.info(
+                    "recorded stay was already gone, so a new one was added",
+                    ["visit": visitID, "placeKey": placeKey]
+                )
+            }
+            await refreshPlaceIdentity()
+            isLoading = false
+            noteLibraryChanged()
+            refreshFromLibrary()
+        }
+    }
+
     /// Move one stay to a different place, leaving every other stay where it is.
     func moveVisit(
         _ visitID: String,
