@@ -10,7 +10,9 @@ struct VisitNameChoice {
     /// Set when the chosen suggestion was a place they already visit, in which
     /// case this stay should fold into it rather than become a second place.
     let mergeInto: String?
-    let opensRenameSheet: Bool
+    /// The stay the notification was about, when the tap should open the add-stay sheet.
+    let recordedStay: RecordedStaySeed?
+    let opensAddVisit: Bool
 }
 
 /// Local notifications for finished stays, with the name guesses as actions.
@@ -30,14 +32,7 @@ final class VisitNotifier: NSObject, UNUserNotificationCenterDelegate {
     private var categories: [String: UNNotificationCategory] = [:]
 
     private enum ActionID {
-        static let guessPrefix = "guess."
         static let other = "other"
-    }
-
-    private enum InfoKey {
-        static let placeKey = "placeKey"
-        static let titles = "titles"
-        static let targets = "targets"
     }
 
     func start() {
@@ -62,7 +57,13 @@ final class VisitNotifier: NSObject, UNUserNotificationCenterDelegate {
 
     /// Past tense on purpose: a CLVisit departure lands minutes late, so "you're
     /// at…" would be a small lie every single time.
-    func notify(stop: CapturedStop, placeKey: String, guesses: [PlaceNameSuggestion], areaHint: String?) async {
+    func notify(
+        stop: CapturedStop,
+        placeKey: String,
+        visitID: String,
+        guesses: [PlaceNameSuggestion],
+        areaHint: String?
+    ) async {
         guard await isAuthorized else { return }
         let identifier = "visit.\(placeKey).\(Int(stop.start.timeIntervalSince1970))"
         let category = registerCategory(for: identifier, guesses: guesses)
@@ -82,11 +83,19 @@ final class VisitNotifier: NSObject, UNUserNotificationCenterDelegate {
         content.categoryIdentifier = category
         content.interruptionLevel = .active
         content.sound = nil
-        content.userInfo = [
-            InfoKey.placeKey: placeKey,
-            InfoKey.titles: guesses.map(\.title),
-            InfoKey.targets: guesses.map { $0.targetPlaceID ?? "" },
+        var userInfo: [String: Any] = [
+            VisitNotificationPayload.placeKey: placeKey,
+            VisitNotificationPayload.titles: guesses.map(\.title),
+            VisitNotificationPayload.targets: guesses.map { $0.targetPlaceID ?? "" },
+            VisitNotificationPayload.visitID: visitID,
+            VisitNotificationPayload.latitude: stop.coordinate.latitude,
+            VisitNotificationPayload.longitude: stop.coordinate.longitude,
+            VisitNotificationPayload.start: stop.start.timeIntervalSince1970,
         ]
+        if let end = stop.end {
+            userInfo[VisitNotificationPayload.end] = end.timeIntervalSince1970
+        }
+        content.userInfo = userInfo
 
         do {
             try await center.add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil))
@@ -111,7 +120,7 @@ final class VisitNotifier: NSObject, UNUserNotificationCenterDelegate {
     private func registerCategory(for identifier: String, guesses: [PlaceNameSuggestion]) -> String {
         var actions: [UNNotificationAction] = guesses.prefix(2).enumerated().map { index, guess in
             UNNotificationAction(
-                identifier: "\(ActionID.guessPrefix)\(index)",
+                identifier: "\(VisitNotificationPayload.guessPrefix)\(index)",
                 title: guess.title,
                 options: []
             )
@@ -153,26 +162,17 @@ final class VisitNotifier: NSObject, UNUserNotificationCenterDelegate {
         didReceive response: UNNotificationResponse
     ) async {
         let info = response.notification.request.content.userInfo
-        guard let placeKey = info[InfoKey.placeKey] as? String else { return }
-        let titles = info[InfoKey.titles] as? [String] ?? []
-        let targets = info[InfoKey.targets] as? [String] ?? []
-        let action = response.actionIdentifier
-
-        let choice: VisitNameChoice
-        if action.hasPrefix(ActionID.guessPrefix),
-           let index = Int(action.dropFirst(ActionID.guessPrefix.count)),
-           index < titles.count {
-            let target = index < targets.count && !targets[index].isEmpty ? targets[index] : nil
-            choice = VisitNameChoice(
-                placeKey: placeKey,
-                name: titles[index],
-                mergeInto: target,
-                opensRenameSheet: false
-            )
-        } else {
-            // "Something else" and a plain tap both mean: let me do this myself.
-            choice = VisitNameChoice(placeKey: placeKey, name: nil, mergeInto: nil, opensRenameSheet: true)
-        }
+        guard let decision = VisitNotificationPayload.decision(
+            action: response.actionIdentifier,
+            info: info
+        ) else { return }
+        let choice = VisitNameChoice(
+            placeKey: decision.placeKey,
+            name: decision.name,
+            mergeInto: decision.mergeInto,
+            recordedStay: decision.recordedStay,
+            opensAddVisit: decision.opensAddVisit
+        )
         await MainActor.run {
             VisitNotifier.shared.deliver(choice)
         }

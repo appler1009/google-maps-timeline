@@ -1,4 +1,5 @@
 import CoreLocation
+import UserNotifications
 import XCTest
 @testable import Timeline
 
@@ -177,6 +178,76 @@ final class MotionSegmenterTests: XCTestCase {
         XCTAssertEqual(thinned.last?.timestamp, fixes.last?.timestamp)
     }
 
+    private func fix(_ minutes: Double, metresNorth: Double, accuracy: Double = 10) -> CapturedFix {
+        CapturedFix(
+            coordinate: offset(home, metersNorth: metresNorth),
+            timestamp: origin.addingTimeInterval(minutes * 60),
+            horizontalAccuracy: accuracy,
+            speed: 0
+        )
+    }
+
+    /// Sitting still, with fixes good to a few kilometres landing all over town.
+    private var sittingStill: [CapturedFix] {
+        [
+            fix(0, metresNorth: 0),
+            fix(5, metresNorth: 4_000, accuracy: 4_000),
+            fix(10, metresNorth: -4_500, accuracy: 2_200),
+            fix(15, metresNorth: 5, accuracy: 1_000),
+            fix(20, metresNorth: 10),
+        ]
+    }
+
+    private var drive: MotionTrip {
+        MotionTrip(start: origin, end: origin.addingTimeInterval(20 * 60), kind: .automotive)
+    }
+
+    func testRoughFixesAreNeitherMeasuredNorDrawn() {
+        let activity = MotionSegmenter.activities(for: [drive], fixes: sittingStill)[0]
+        XCTAssertEqual(activity.distance, 10, accuracy: 1)
+        XCTAssertEqual(MotionSegmenter.paths(for: [drive], fixes: sittingStill).first?.points.count, 2)
+    }
+
+    /// As it was recorded before rough fixes were ignored.
+    private func recordedRoughly(
+        distance: Double? = nil,
+        id: String? = nil,
+        kind: TravelKind = .automobile
+    ) -> TimelineActivity {
+        TimelineActivity(
+            id: id ?? MotionSegmenter.activityID(drive),
+            start: drive.start,
+            end: drive.end,
+            distance: distance ?? MotionSegmenter.distance(of: sittingStill),
+            startCoordinate: sittingStill.first?.coordinate,
+            endCoordinate: sittingStill.last?.coordinate,
+            kind: kind
+        )
+    }
+
+    func testARoughlyMeasuredTripIsMeasuredAgainUnderNewIDs() throws {
+        let again = try XCTUnwrap(MotionSegmenter.remeasured(recordedRoughly(), fixes: sittingStill))
+        let activity = try XCTUnwrap(again.activities.first)
+        XCTAssertNotEqual(activity.id, MotionSegmenter.activityID(drive))
+        XCTAssertEqual(activity.distance, 10, accuracy: 1)
+        XCTAssertNotEqual(again.paths.first?.id, MotionSegmenter.pathID(drive))
+        XCTAssertEqual(again.paths.first?.points.count, 2)
+        XCTAssertNil(MotionSegmenter.remeasured(activity, fixes: sittingStill), "once is enough")
+    }
+
+    func testOnlyRoughTripsMeasuredFromFixesAreMeasuredAgain() {
+        let precise = sittingStill.filter(MotionSegmenter.isPrecise)
+        XCTAssertNil(MotionSegmenter.remeasured(recordedRoughly(), fixes: precise))
+        XCTAssertNil(MotionSegmenter.remeasured(recordedRoughly(), fixes: []))
+        XCTAssertNil(MotionSegmenter.remeasured(recordedRoughly(id: "a-workout"), fixes: sittingStill))
+    }
+
+    func testARideKeepsTheDistanceTheWatchSupplied() {
+        let watched = recordedRoughly(distance: 60_000, kind: .cycling)
+        let again = MotionSegmenter.remeasured(watched, fixes: sittingStill)
+        XCTAssertEqual(again?.activities.first?.distance, 60_000)
+    }
+
     func testDistanceIgnoresTeleportsAcrossASleepGap() {
         let near = CapturedFix(coordinate: home, timestamp: origin, horizontalAccuracy: 20, speed: 0)
         let far = CapturedFix(
@@ -273,6 +344,68 @@ final class VisitNotificationPolicyTests: XCTestCase {
         XCTAssertEqual(VisitNotificationPolicy.durationPhrase(47 * 60), "47 minutes")
         XCTAssertEqual(VisitNotificationPolicy.durationPhrase(60 * 60), "1 hour")
         XCTAssertEqual(VisitNotificationPolicy.durationPhrase(95 * 60), "1h 35m")
+    }
+}
+
+final class VisitNotificationTapTests: XCTestCase {
+    private let start = Date(timeIntervalSince1970: 1_700_000_000)
+
+    private func payload() -> [AnyHashable: Any] {
+        [
+            VisitNotificationPayload.placeKey: "pk",
+            VisitNotificationPayload.titles: ["Rain or Shine", "Home"],
+            VisitNotificationPayload.targets: ["place-rain", ""],
+            VisitNotificationPayload.visitID: "dv-1",
+            VisitNotificationPayload.start: start.timeIntervalSince1970,
+            VisitNotificationPayload.end: start.addingTimeInterval(3600).timeIntervalSince1970,
+            VisitNotificationPayload.latitude: NSNumber(value: 49.28),
+            VisitNotificationPayload.longitude: NSNumber(value: -123.12),
+        ]
+    }
+
+    func testARegularTapOpensTheRecordedStay() {
+        let decision = VisitNotificationPayload.decision(
+            action: UNNotificationDefaultActionIdentifier,
+            info: payload()
+        )
+        XCTAssertEqual(decision?.opensAddVisit, true)
+        XCTAssertNil(decision?.name)
+        XCTAssertEqual(decision?.recordedStay?.visitID, "dv-1")
+        XCTAssertEqual(decision?.recordedStay?.placeKey, "pk")
+        XCTAssertEqual(decision?.recordedStay?.start, start)
+        XCTAssertEqual(decision?.recordedStay?.coordinate.latitude ?? 0, 49.28, accuracy: 0.0001)
+    }
+
+    func testSomethingElseOpensTheSameStay() {
+        let decision = VisitNotificationPayload.decision(action: "other", info: payload())
+        XCTAssertEqual(decision?.opensAddVisit, true)
+        XCTAssertEqual(decision?.recordedStay?.visitID, "dv-1")
+    }
+
+    func testAGuessNamesThePlaceWithoutOpeningTheSheet() {
+        let decision = VisitNotificationPayload.decision(action: "guess.0", info: payload())
+        XCTAssertEqual(decision?.opensAddVisit, false)
+        XCTAssertEqual(decision?.name, "Rain or Shine")
+        XCTAssertEqual(decision?.mergeInto, "place-rain")
+        XCTAssertNil(decision?.recordedStay)
+    }
+
+    func testDismissingDoesNothing() {
+        XCTAssertNil(
+            VisitNotificationPayload.decision(
+                action: UNNotificationDismissActionIdentifier,
+                info: payload()
+            )
+        )
+    }
+
+    func testANotificationWithoutTheStayStillOpensTheSheet() {
+        let decision = VisitNotificationPayload.decision(
+            action: UNNotificationDefaultActionIdentifier,
+            info: [VisitNotificationPayload.placeKey: "pk"]
+        )
+        XCTAssertEqual(decision?.opensAddVisit, true)
+        XCTAssertNil(decision?.recordedStay)
     }
 }
 
@@ -408,6 +541,62 @@ final class PlaceGuessRankerTests: XCTestCase {
             PlaceGuessRanker.neverVisited(map: [known, fresh], visited: visited).map(\.id),
             ["poi:new"]
         )
+    }
+}
+
+@MainActor
+final class PlaceAddressBookTests: XCTestCase {
+    private let here = CLLocationCoordinate2D(latitude: 49.2645, longitude: -123.2460)
+
+    private final class Calls {
+        var count = 0
+        var failing = false
+    }
+
+    private func makeBook(_ calls: Calls) -> PlaceAddressBook {
+        PlaceAddressBook { _ in
+            calls.count += 1
+            if calls.failing { throw URLError(.notConnectedToInternet) }
+            return "1 Main Street, Vancouver"
+        }
+    }
+
+    func testAPlaceIsAskedAboutOnce() async {
+        let calls = Calls()
+        let book = makeBook(calls)
+        XCTAssertNil(book.address(at: here))
+        book.request(here)
+        book.request(here)
+        await book.settle()
+        book.request(here)
+        await book.settle()
+        XCTAssertEqual(book.address(at: here), "1 Main Street, Vancouver")
+        XCTAssertEqual(calls.count, 1)
+    }
+
+    func testARefusedLookupCanBeAskedAgain() async {
+        let calls = Calls()
+        calls.failing = true
+        let book = makeBook(calls)
+        book.request(here)
+        await book.settle()
+        XCTAssertNil(book.address(at: here))
+        calls.failing = false
+        book.request(here)
+        await book.settle()
+        XCTAssertEqual(book.address(at: here), "1 Main Street, Vancouver")
+    }
+
+    func testAnAddressIsTheStreetAndCity() {
+        XCTAssertEqual(
+            CLPlacemark.shortAddress(number: "1", street: "Main Street", name: "Cafe", city: "Vancouver"),
+            "1 Main Street, Vancouver"
+        )
+        XCTAssertEqual(
+            CLPlacemark.shortAddress(number: nil, street: nil, name: "Stanley Park", city: "Vancouver"),
+            "Stanley Park, Vancouver"
+        )
+        XCTAssertNil(CLPlacemark.shortAddress(number: "1", street: nil, name: nil, city: nil))
     }
 }
 
@@ -848,6 +1037,68 @@ final class TimelineRecorderTests: XCTestCase {
         try await database.applyRemote(TimelineBatch(visits: [visit], activities: [], paths: []))
         let remote = try await database.loadBatch()?.visits ?? []
         XCTAssertEqual(remote.map(\.placeKey), [visit.placeKey])
+    }
+
+    func testCatchingUpMeasuresRecentRoughTripsAgainOnce() async throws {
+        let (recorder, _, _, database, url) = makeRecorder()
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        func roughTrip(daysAgo: Double) async throws -> String {
+            let start = Date(timeIntervalSinceNow: -daysAgo * 86_400)
+            let fixes = [(0.0, 0.0, 10.0), (300, 4_000, 4_000), (600, 10, 10)].map { seconds, north, accuracy in
+                CapturedFix(
+                    coordinate: offset(home, metersNorth: north),
+                    timestamp: start.addingTimeInterval(seconds),
+                    horizontalAccuracy: accuracy,
+                    speed: 0
+                )
+            }
+            try await database.appendFixes(fixes)
+            let trip = MotionTrip(start: start, end: start.addingTimeInterval(600), kind: .automotive)
+            let activity = TimelineActivity(
+                id: MotionSegmenter.activityID(trip),
+                start: trip.start,
+                end: trip.end,
+                distance: MotionSegmenter.distance(of: fixes),
+                startCoordinate: fixes.first?.coordinate,
+                endCoordinate: fixes.last?.coordinate,
+                kind: .automobile
+            )
+            let path = TimelinePath(
+                id: MotionSegmenter.pathID(trip),
+                start: trip.start,
+                end: trip.end,
+                points: fixes.map(\.coordinate),
+                kind: .automobile
+            )
+            try await database.record(batch: TimelineBatch(visits: [], activities: [activity], paths: [path]))
+            return activity.id
+        }
+
+        let recent = try await roughTrip(daysAgo: 2)
+        // Older than the fixes are kept for, so some of its own may be gone.
+        let old = try await roughTrip(daysAgo: 8)
+        try await database.clearChangeLog()
+
+        await recorder.catchUp()
+
+        let batch = try await database.loadBatch()
+        let activities = batch?.activities.sorted { $0.start > $1.start } ?? []
+        XCTAssertEqual(activities.count, 2)
+        XCTAssertNotEqual(activities.first?.id, recent)
+        XCTAssertEqual(activities.first?.distance ?? -1, 10, accuracy: 1)
+        XCTAssertEqual(activities.last?.id, old)
+        XCTAssertEqual(batch?.paths.map(\.points.count).sorted(), [2, 3])
+        let queued = try await database.pendingChanges()
+        XCTAssertEqual(
+            queued.filter { $0.operation == .delete }.count, 2,
+            "the other devices have to drop the old activity and line"
+        )
+
+        try await database.clearChangeLog()
+        await recorder.catchUp()
+        let repeated = try await database.pendingChanges()
+        XCTAssertTrue(repeated.isEmpty)
     }
 
     func testAnOpenStayIsHeldThenClosedAgainstTheSamePlace() async throws {

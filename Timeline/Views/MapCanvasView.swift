@@ -745,7 +745,7 @@ struct SelectionCard: View {
     @State private var addingStayOn: Date?
     /// The stay whose "Move to another place" was chosen.
     @State private var movingVisit: TimelineVisit?
-    /// The stay chosen for removal, waiting on confirmation.
+    /// The stay chosen to be unnamed or removed, waiting on confirmation.
     @State private var pendingRemoval: StayRemoval?
     /// The place whose "Set location…" was chosen, from the map rather than the
     /// sidebar — correcting a pin is most natural while looking at it.
@@ -844,14 +844,17 @@ struct SelectionCard: View {
         .moveVisitSheet(visit: $movingVisit, store: store)
         .setPlaceLocationSheet(placeID: $relocatingPlaceID, store: store)
         .confirmationDialog(
-            pendingRemoval?.title ?? "Remove this stay?",
+            pendingRemoval?.title ?? "",
             isPresented: Binding(
                 get: { pendingRemoval != nil },
                 set: { if !$0 { pendingRemoval = nil } }
             ),
             titleVisibility: .visible
         ) {
-            Button("Remove", role: .destructive) {
+            Button(
+                pendingRemoval?.keepsStay == true ? "Unname" : "Remove",
+                role: pendingRemoval?.keepsStay == true ? nil : .destructive
+            ) {
                 guard let pending = pendingRemoval else { return }
                 pendingRemoval = nil
                 if pending.keepsStay {
@@ -863,7 +866,9 @@ struct SelectionCard: View {
             .accessibilityIdentifier("confirm-remove-stay")
             Button("Cancel", role: .cancel) { pendingRemoval = nil }
         } message: {
-            Text(pendingRemoval?.summary ?? "")
+            if let summary = pendingRemoval?.summary {
+                Text(summary)
+            }
         }
         .onAppear { lux.refreshPhotos(for: store.activeDay) }
         .onChange(of: store.selectedDayID) { _, _ in
@@ -1113,16 +1118,19 @@ struct SelectionCard: View {
                 store.hoveredVisitID = hovering ? visit.id : nil
             }
             .onTapGesture {
-                if let place = store.place(for: visit.placeKey) {
-                    store.select(place: place)
-                } else {
-                    store.hoveredVisitID = visit.id
-                    store.focus(visit: visit)
+                #if os(iOS)
+                // A raised sheet covers the stay it is about to show.
+                if sheetTier == .high {
+                    withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+                        sheetTier = .medium
+                    }
                 }
+                #endif
+                store.toggleFocus(on: group)
             }
-            .help("Show this place")
+            .help("Show this stay on the map")
             .accessibilityIdentifier("legend-visit-\(visit.id)")
-            .accessibilityHint("Opens the place for this stay")
+            .accessibilityHint("Shows this stay on the map")
             .contextMenu {
                 stayActions(group.visits, representative: visit, includeDate: false)
             }
@@ -1209,11 +1217,9 @@ struct SelectionCard: View {
                     store.hoveredVisitID = hovering ? visit.id : nil
                 }
                 .onTapGesture {
-                    let key = Calendar.current.startOfDay(for: visit.start)
-                    if let day = store.day(for: key) {
-                        store.select(day: day)
-                    }
+                    store.showInDates(visit.start)
                 }
+                .help("Open this day")
                 .contextMenu {
                     stayActions([visit], representative: visit, includeDate: true)
                 }
@@ -1275,20 +1281,13 @@ struct SelectionCard: View {
     }
 
     private func daySummary(_ day: DayRecord) -> String {
-        var parts: [String] = []
-        parts.append("\(day.visitCount) place\(day.visitCount == 1 ? "" : "s")")
-        if day.travelMeters > 1 {
-            if day.travelMeters >= 1000 {
-                parts.append(String(format: "%.1f km travelled", day.travelMeters / 1000))
-            } else {
-                parts.append(String(format: "%.0f m travelled", day.travelMeters))
-            }
-        }
-        return parts.joined(separator: " · ")
+        [day.placeCountText, day.distanceText.map { "\($0) travelled" }]
+            .compactMap { $0 }
+            .joined(separator: " · ")
     }
 
-    /// Long-press (or right-click) a stay to move it, or to remove it: a named
-    /// stay loses its name first, and an unnamed one comes off the day.
+    /// Long-press (or right-click) a stay to move it, to take its name off, or,
+    /// once it has none, to remove it from the day.
     /// A gap filled in from the absence of travel has no row, so it cannot be removed.
     @ViewBuilder
     private func stayActions(
@@ -1306,13 +1305,29 @@ struct SelectionCard: View {
         } else {
             Button("Move to another place…") { movingVisit = representative }
         }
+        // On the day's list the stay's place can be put right from here. The
+        // Places card already has the place's own menu.
+        if !includeDate, store.place(for: representative.placeKey) != nil {
+            Divider()
+            PlaceActionItems(
+                store: store,
+                placeID: representative.placeKey,
+                onRename: { renamingPlaceID = representative.placeKey },
+                onSetLocation: { relocatingPlaceID = representative.placeKey }
+            )
+            Button("Show in Places") { store.showInPlaces(placeID: representative.placeKey) }
+            Divider()
+        }
         if let removal = stayRemoval(for: visits, includeDate: includeDate) {
-            Button(removal.keepsStay ? "Remove this stay" : "Remove unnamed stay", role: .destructive) {
+            Button(
+                removal.keepsStay ? "Unname this stay" : "Remove this stay",
+                role: removal.keepsStay ? nil : .destructive
+            ) {
                 // The menu is still dismissing. Presenting the confirmation in
                 // the same turn drops it.
                 Task { @MainActor in pendingRemoval = removal }
             }
-            .accessibilityIdentifier("remove-stay")
+            .accessibilityIdentifier(removal.keepsStay ? "unname-stay" : "remove-stay")
         }
     }
 
@@ -1324,21 +1339,17 @@ struct SelectionCard: View {
             date: includeDate ? .abbreviated : .omitted,
             time: .shortened
         )
-        let list = includeDate ? "the timeline" : "this day"
-        let one = editable.count == 1
-        let summary: String
-        if keepsStay {
-            summary = one
-                ? "\(when) stays on \(list) as an unnamed stay, which you can remove too."
-                : "These \(editable.count) stays remain on \(list) without a name. You can remove them too."
-        } else {
-            summary = one
+        // Taking a name off needs no explaining; removing a stay says what goes.
+        var summary: String?
+        if !keepsStay {
+            let list = includeDate ? "the timeline" : "this day"
+            summary = editable.count == 1
                 ? "\(when) comes off \(list)."
                 : "These \(editable.count) stays come off \(list)."
         }
         return StayRemoval(
             visitIDs: editable.map(\.id),
-            title: keepsStay ? "Remove \(placeTitle(earliest))?" : "Remove unnamed stay?",
+            title: keepsStay ? "Unname \(placeTitle(earliest))" : "Remove this stay?",
             summary: summary,
             keepsStay: keepsStay,
             includesOpen: editable.contains(where: \.isOpen)
@@ -1359,11 +1370,11 @@ struct SelectionCard: View {
     }
 }
 
-/// A stay the user asked to remove, waiting on confirmation.
+/// A stay the user asked to unname or remove, waiting on confirmation.
 private struct StayRemoval {
     var visitIDs: [String]
     var title: String
-    var summary: String
+    var summary: String?
     /// True for a named stay: only its name goes.
     var keepsStay: Bool
     var includesOpen: Bool

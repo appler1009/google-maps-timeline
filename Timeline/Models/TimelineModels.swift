@@ -253,6 +253,19 @@ struct DayRecord: Identifiable {
     let travelMeters: Double
     let region: MKCoordinateRegion
     var visitCount: Int { visits.count }
+
+    var placeCountText: String {
+        "\(visitCount) place\(visitCount == 1 ? "" : "s")"
+    }
+
+    /// How far the day went, or nil when it went nowhere.
+    var distanceText: String? {
+        guard travelMeters > 1 else { return nil }
+        if travelMeters >= 1000 {
+            return String(format: "%.1f km", travelMeters / 1000)
+        }
+        return String(format: "%.0f m", travelMeters)
+    }
 }
 
 struct PlaceRecord: Identifiable {

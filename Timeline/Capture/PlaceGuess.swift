@@ -49,6 +49,7 @@ struct PlaceGuessService: PlaceGuessing {
                     distanceMeters: distance,
                     targetPlaceID: nil,
                     category: category,
+                    address: item.placemark.shortAddress,
                     latitude: itemCoordinate.latitude,
                     longitude: itemCoordinate.longitude
                 )

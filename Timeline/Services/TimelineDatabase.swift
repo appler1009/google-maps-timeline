@@ -267,6 +267,24 @@ actor TimelineDatabase {
         }
     }
 
+    /// Swap a trip's activity and line for a new measurement of it.
+    func replaceMovement(activityID: String, pathID: String, with batch: TimelineBatch) throws {
+        guard let db else { throw TimelineDatabaseError.open }
+        try exec("BEGIN IMMEDIATE")
+        do {
+            try exec("DELETE FROM activities WHERE id = \(quote(activityID))")
+            if sqlite3_changes(db) > 0 { try logChange(.activity, activityID, .delete) }
+            try exec("DELETE FROM paths WHERE id = \(quote(pathID))")
+            if sqlite3_changes(db) > 0 { try logChange(.path, pathID, .delete) }
+            try upsertActivities(batch.activities, db: db, source: .device)
+            try upsertPaths(batch.paths, db: db, source: .device)
+            try exec("COMMIT")
+        } catch {
+            sqlite3_exec(db, "ROLLBACK", nil, nil, nil)
+            throw error
+        }
+    }
+
     /// What the phone recorded. No `imports` row: this is not an import, and the
     /// sidebar's source name should keep naming the last export the user opened.
     ///
