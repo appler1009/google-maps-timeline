@@ -180,6 +180,8 @@ struct PlaceAnchor: Equatable {
 enum CaptureMark {
     static let motion = "motion"
     static let fixes = "fixes"
+    /// Set once recent trips have been measured again without rough fixes.
+    static let remeasure = "remeasure.precise-fixes"
     /// Reconciling carries the rule it last ran under, so changing the rule
     /// takes effect at once rather than whenever the throttle next expires.
     /// Without that, a day already reconciled under the old rule keeps its old

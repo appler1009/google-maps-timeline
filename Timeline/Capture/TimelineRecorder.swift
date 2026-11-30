@@ -129,6 +129,8 @@ final class TimelineRecorder {
         await flushFixes()
         await enrichFromHealth()
         await reconcileIfDue()
+        // Before the pruning takes away the fixes it measures from.
+        await remeasureRoughTripsOnce()
         try? await database.pruneFixes(before: now().addingTimeInterval(-Self.fixRetention))
         await deliverHeldSummaryIfNeeded()
     }
@@ -422,6 +424,33 @@ final class TimelineRecorder {
             NotificationCenter.default.post(name: .timelineLibraryChanged, object: nil)
         } catch {
             TimelineLog.error("movement write failed", ["error": error.localizedDescription])
+        }
+    }
+
+    /// Trips recorded before rough fixes were ignored count them as travel.
+    /// Measure again those whose fixes are all still held.
+    private func remeasureRoughTripsOnce() async {
+        let now = now()
+        let held = now.addingTimeInterval(-Self.fixRetention)
+        do {
+            guard try await database.captureMark(CaptureMark.remeasure) == nil else { return }
+            let fixes = try await database.fixes(from: held, to: now)
+            var changed = 0
+            for activity in try await database.activities(from: held, to: now) where activity.start >= held {
+                guard let batch = MotionSegmenter.remeasured(activity, fixes: fixes) else { continue }
+                try await database.replaceMovement(
+                    activityID: activity.id,
+                    pathID: MotionSegmenter.pathID(for: activity),
+                    with: batch
+                )
+                changed += 1
+            }
+            try await database.setCaptureMark(CaptureMark.remeasure, through: now)
+            guard changed > 0 else { return }
+            TimelineLog.info("trips remeasured", ["count": "\(changed)"])
+            NotificationCenter.default.post(name: .timelineLibraryChanged, object: nil)
+        } catch {
+            TimelineLog.error("trip remeasure failed", ["error": error.localizedDescription])
         }
     }
 
