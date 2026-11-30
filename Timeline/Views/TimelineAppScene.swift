@@ -218,12 +218,12 @@ struct TimelineAppScene: View {
                 presentCompactMap()
             }
             .onChange(of: store.selectedDayID) { oldValue, newValue in
-                if newValue != nil, newValue != oldValue {
+                if store.tab == .dates, newValue != nil, newValue != oldValue {
                     presentCompactMap()
                 }
             }
             .onChange(of: store.selectedPlaceID) { oldValue, newValue in
-                if newValue != nil, newValue != oldValue {
+                if store.tab == .places, newValue != nil, newValue != oldValue {
                     presentCompactMap()
                 }
             }
@@ -290,54 +290,55 @@ struct TimelineAppScene: View {
                 .timelineBackgroundExtension()
         }
         .navigationSplitViewStyle(.balanced)
-        .toolbar {
-            #if os(macOS)
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    cloudSettingsPresented = true
-                } label: {
-                    Label("iCloud Sync", systemImage: "icloud")
-                }
-                .help("Receive stays this Mac's companion iPhone recorded")
-                .accessibilityLabel("iCloud Sync")
-                .accessibilityIdentifier("cloud-sync-settings")
+        .toolbar { appToolbar }
+    }
+
+    @ToolbarContentBuilder
+    private var appToolbar: some ToolbarContent {
+        #if os(macOS)
+        ToolbarItem(placement: .primaryAction) {
+            Button {
+                cloudSettingsPresented = true
+            } label: {
+                Label("iCloud Sync", systemImage: "icloud")
             }
-            #endif
-            #if os(iOS)
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    trackingSettingsPresented = true
-                } label: {
-                    Label("Tracking", systemImage: "location.circle")
-                }
-                .help("Record stays and movement on this iPhone")
-                .accessibilityLabel("Tracking")
-                .accessibilityIdentifier("tracking-settings")
+            .help("Receive stays this Mac's companion iPhone recorded")
+            .accessibilityLabel("iCloud Sync")
+            .accessibilityIdentifier("cloud-sync-settings")
+        }
+        #endif
+        #if os(iOS)
+        ToolbarItem(placement: .primaryAction) {
+            Button {
+                trackingSettingsPresented = true
+            } label: {
+                Label("Tracking", systemImage: "location.circle")
             }
-            #endif
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    NSLog("[Timeline] lux photos toolbar button tapped")
-                    TimelineLog.info("lux photos toolbar tapped")
-                    presentLuxPhotos(source: "toolbar")
-                } label: {
-                    Label("Lux Photos", systemImage: "photo.on.rectangle")
-                }
-                .help("Link Lux libraries and match photos to visits")
-                .accessibilityLabel("Lux Photos")
-                .accessibilityIdentifier("lux-photos")
+            .help("Record stays and movement on this iPhone")
+            .accessibilityLabel("Tracking")
+            .accessibilityIdentifier("tracking-settings")
+        }
+        #endif
+        ToolbarItem(placement: .primaryAction) {
+            Button {
+                presentLuxPhotos(source: "toolbar")
+            } label: {
+                Label("Lux Photos", systemImage: "photo.on.rectangle")
             }
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    TimelineLog.info("open timeline toolbar tapped")
-                    importerPresented = true
-                } label: {
-                    Label("Open Timeline", systemImage: "folder")
-                }
-                .help("Open a Google Maps Timeline JSON export")
-                .accessibilityLabel("Open Timeline")
-                .accessibilityIdentifier("open-timeline")
+            .help("Link Lux libraries and match photos to visits")
+            .accessibilityLabel("Lux Photos")
+            .accessibilityIdentifier("lux-photos")
+        }
+        ToolbarItem(placement: .primaryAction) {
+            Button {
+                TimelineLog.info("open timeline toolbar tapped")
+                importerPresented = true
+            } label: {
+                Label("Open Timeline", systemImage: "folder")
             }
+            .help("Open a Google Maps Timeline JSON export")
+            .accessibilityLabel("Open Timeline")
+            .accessibilityIdentifier("open-timeline")
         }
     }
 
@@ -345,44 +346,11 @@ struct TimelineAppScene: View {
     private var compactStack: some View {
         GeometryReader { geo in
             ZStack {
-                NavigationStack {
-                    SidebarView(importerPresented: $importerPresented)
-                        .navigationTitle("Timeline")
-                        .navigationBarTitleDisplayMode(.inline)
-                        .toolbar(showingCompactMap ? .hidden : .automatic, for: .navigationBar)
-                        .toolbar {
-                            ToolbarItem(placement: .topBarTrailing) {
-                                Button {
-                                    trackingSettingsPresented = true
-                                } label: {
-                                    Label("Tracking", systemImage: "location.circle")
-                                }
-                                .accessibilityLabel("Tracking")
-                                .accessibilityIdentifier("tracking-settings")
-                            }
-                            ToolbarItem(placement: .topBarTrailing) {
-                                Button {
-                                    presentLuxPhotos(source: "compact-toolbar")
-                                } label: {
-                                    Label("Lux Photos", systemImage: "photo.on.rectangle")
-                                }
-                                .accessibilityLabel("Lux Photos")
-                            }
-                            ToolbarItem(placement: .topBarTrailing) {
-                                Button {
-                                    importerPresented = true
-                                } label: {
-                                    Label("Open Timeline", systemImage: "folder")
-                                }
-                                .accessibilityLabel("Open Timeline")
-                                .accessibilityIdentifier("open-timeline")
-                            }
-                        }
-                }
-                .offset(x: showingCompactMap ? -geo.size.width * 0.22 : 0)
-                .opacity(showingCompactMap ? 0 : 1)
-                .allowsHitTesting(!showingCompactMap)
-                .accessibilityHidden(showingCompactMap)
+                compactTabs
+                    .offset(x: showingCompactMap ? -geo.size.width * 0.22 : 0)
+                    .opacity(showingCompactMap ? 0 : 1)
+                    .allowsHitTesting(!showingCompactMap)
+                    .accessibilityHidden(showingCompactMap)
                 // Keep the map at full size off-screen instead of using a trailing
                 // move transition — that animates through 0-width and crashes MapKit
                 // under Metal API validation (CAMetalLayer drawable 0×0).
@@ -392,6 +360,26 @@ struct TimelineAppScene: View {
                     .opacity(showingCompactMap ? 1 : 0)
                     .allowsHitTesting(showingCompactMap)
                     .accessibilityHidden(!showingCompactMap)
+            }
+        }
+    }
+
+    /// Dates and Places, each with its own navigation, under the system tab bar.
+    private var compactTabs: some View {
+        TabView(selection: Binding(get: { store.tab }, set: { store.selectTab($0) })) {
+            ForEach(SidebarTab.allCases) { tab in
+                NavigationStack {
+                    LibraryGate(importerPresented: $importerPresented) {
+                        SidebarTabContent(tab: tab)
+                    }
+                    .foregroundStyle(Palette.parchment)
+                    .navigationTitle(tab.rawValue)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar(showingCompactMap ? .hidden : .automatic, for: .navigationBar, .tabBar)
+                    .toolbar { appToolbar }
+                }
+                .tabItem { Label(tab.rawValue, systemImage: tab.symbolName) }
+                .tag(tab)
             }
         }
     }

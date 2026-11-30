@@ -16,6 +16,9 @@ final class TimelineStore {
     var selectedPlaceID: String?
     var hoveredVisitID: String?
     var selectedVisitID: String?
+    /// A list asked to scroll to its selection, because something other than
+    /// a tap on it changed that selection.
+    private(set) var listReveal: SidebarTab?
     var parsed: ParsedTimeline?
     var isLoading = false
     /// False until the library has actually been read. The empty-library prompt
@@ -150,7 +153,7 @@ final class TimelineStore {
             selectedDayID = nil
             #else
             if let first = monthGroups.first?.days.first {
-                select(day: first)
+                keepDates(on: first)
             }
             #endif
         }
@@ -329,16 +332,10 @@ final class TimelineStore {
             await refreshPlaceIdentity()
             await pushPlaceIdentityToCloud()
             noteLibraryChanged()
-            if let batch = try? await database.loadBatch() {
-                let name = (try? await database.latestSourceName()) ?? sourceName ?? "Library"
-                let timeline = TimelineParser.assemble(batch, sourceName: name)
-                apply(timeline)
-                if let merged = placesByID[targetID] {
-                    select(place: merged)
-                }
-            } else {
-                isLoading = false
-            }
+            // A reload, so the tab, day and filters on screen stay put. The
+            // place on show follows the merge if it was the one folded away.
+            await reloadFromLibrary()
+            isLoading = false
             placeNameGeneration &+= 1
         }
     }
@@ -365,19 +362,15 @@ final class TimelineStore {
             try? await database.unmergePlace(from: sourceID)
             await refreshPlaceIdentity()
             await pushPlaceIdentityToCloud()
+            let shown = selectedPlaceID
             noteLibraryChanged()
-            if let batch = try? await database.loadBatch() {
-                let name = (try? await database.latestSourceName()) ?? sourceName ?? "Library"
-                let keepPlaceID = selectedPlaceID
-                apply(TimelineParser.assemble(batch, sourceName: name))
-                if let id = keepPlaceID, let place = placesByID[id] {
-                    select(place: place)
-                } else if let restored = placesByID[sourceID] {
-                    select(place: restored)
-                }
-            } else {
-                isLoading = false
+            await reloadFromLibrary()
+            // Every stay of the place on show may have gone back where it came from.
+            if let shown, placesByID[shown] == nil, placesByID[sourceID] != nil {
+                selectedPlaceID = sourceID
+                handlePlaceSelectionChange()
             }
+            isLoading = false
             placeNameGeneration &+= 1
             TimelineLog.info("place unmerged", ["placeKey": sourceID])
         }
@@ -446,11 +439,16 @@ final class TimelineStore {
     }
 
     func selectTab(_ tab: SidebarTab) {
+        // Coming back frames the whole day or place, so no stay stays picked out.
+        if tab != self.tab {
+            selectedVisitID = nil
+            hoveredVisitID = nil
+        }
         self.tab = tab
-        search = ""
         #if os(iOS)
         if tab == .dates, let day = selectedDay {
             focus(day: day)
+            requestRoutes(for: day)
         } else if tab == .places, let place = selectedPlace {
             focus(place: place)
         }
@@ -463,6 +461,7 @@ final class TimelineStore {
                 requestRoutes(for: day)
             } else if let day = selectedDay {
                 focus(day: day)
+                requestRoutes(for: day)
             }
         } else {
             if selectedPlace == nil, let place = parsed?.places.first {
@@ -770,13 +769,18 @@ final class TimelineStore {
         } else if !isFirstLoad, keptDay != nil {
             // The day went away — its last stay was deleted or moved.
             #if os(macOS)
-            if let newest = parsed?.days.first { select(day: newest) }
+            if let newest = parsed?.days.first { keepDates(on: newest) }
             #else
             selectedDayID = nil
             #endif
         }
-        if let keptPlace, placesByID[keptPlace] != nil {
-            selectedPlaceID = keptPlace
+        if let keptPlace {
+            if placesByID[keptPlace] != nil {
+                selectedPlaceID = keptPlace
+            } else if let target = placeMerges[keptPlace], let merged = placesByID[target] {
+                selectedPlaceID = target
+                if tab == .places { focus(place: merged) }
+            }
         }
         guard !isFirstLoad, let day = selectedDay else { return }
         if let keptVisit, day.visits.contains(where: { $0.id == keptVisit }) {
@@ -1241,18 +1245,10 @@ final class TimelineStore {
         await refreshPlaceNames()
         placeNameGeneration &+= 1
 
-        if mergesChanged, let batch = try? await database.loadBatch() {
-            let name = (try? await database.latestSourceName()) ?? sourceName ?? "Library"
-            let keepPlaceID = selectedPlaceID
-            let keepDayID = selectedDayID
-            let keepTab = tab
-            apply(TimelineParser.assemble(batch, sourceName: name))
-            tab = keepTab
-            if keepTab == .places, let id = keepPlaceID, let place = placesByID[id] {
-                select(place: place)
-            } else if keepTab == .dates, let id = keepDayID, let day = daysByID[id] {
-                select(day: day)
-            }
+        // With nothing on screen yet, whoever is loading the library reads
+        // the merges along with it.
+        if mergesChanged, parsed != nil {
+            await reloadFromLibrary()
         }
 
         // Upload the merged local+remote snapshot so peers converge.
@@ -1267,8 +1263,48 @@ final class TimelineStore {
         handleDaySelectionChange()
     }
 
+    /// Move the Dates tab to a day without leaving whichever tab is up.
+    private func keepDates(on day: DayRecord) {
+        guard tab == .dates else {
+            selectedDayID = day.day
+            requestRoutes(for: day)
+            return
+        }
+        select(day: day)
+    }
+
+    /// Go to the Dates tab on the day holding `date`. Only ever on request.
+    func showInDates(_ date: Date) {
+        let calendar = Calendar.current
+        guard let day = daysByID[calendar.startOfDay(for: date)] else { return }
+        // The list has to hold the day, or there is nothing to select or step from.
+        if !filteredDays.contains(where: { $0.day == day.day }) {
+            filterYear = calendar.component(.year, from: day.day)
+            filterMonth = 0
+            rebuildDateIndexes()
+        }
+        select(day: day)
+        listReveal = .dates
+    }
+
+    /// Go to the Places tab on a place. Only ever on request.
+    func showInPlaces(placeID: String) {
+        guard let place = placesByID[placeID] else { return }
+        search = ""
+        select(place: place)
+        listReveal = .places
+    }
+
+    /// True, once, for the list that was asked to scroll to its selection.
+    func takeListReveal(_ list: SidebarTab) -> Bool {
+        guard listReveal == list else { return false }
+        listReveal = nil
+        return true
+    }
+
     func handleDaySelectionChange() {
-        guard let day = selectedDay else { return }
+        // A day changing underneath the Places tab leaves its map alone.
+        guard tab == .dates, let day = selectedDay else { return }
         if hoveredVisitID != nil { hoveredVisitID = nil }
         if selectedVisitID != nil { selectedVisitID = nil }
         // Keep selectedPlaceID so returning to Places restores the last place.
@@ -1284,7 +1320,7 @@ final class TimelineStore {
     }
 
     func handlePlaceSelectionChange() {
-        guard let place = selectedPlace else { return }
+        guard tab == .places, let place = selectedPlace else { return }
         if hoveredVisitID != nil { hoveredVisitID = nil }
         if selectedVisitID != nil { selectedVisitID = nil }
         // Keep selectedDayID so returning to Dates restores the last day.
@@ -1323,6 +1359,16 @@ final class TimelineStore {
     func focusVisit(id: String) {
         guard let visit = selectedDay?.visits.first(where: { $0.id == id }) else { return }
         focus(visit: visit)
+    }
+
+    /// A tap on a stay in the day's list: show it on the map, or, tapped
+    /// again, go back to the whole day.
+    func toggleFocus(on run: PlaceVisitRun) {
+        if let selectedVisitID, run.visits.contains(where: { $0.id == selectedVisitID }) {
+            clearVisitFocus()
+        } else {
+            focus(visit: run.representative)
+        }
     }
 
     func clearVisitFocus() {

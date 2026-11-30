@@ -6,22 +6,15 @@ final class MarkersAndRoutesUITests: XCTestCase {
     }
 
     private func tapPlaces(in app: XCUIApplication) {
+        // The Mac and iPad have the sidebar's own bar; the iPhone the system's.
         let byId = app.buttons["tab-places"]
         if byId.waitForExistence(timeout: 2) {
             byId.clickOrTap()
             return
         }
-        // macOS Dates/Places is an NSSegmentedControl. Hosted in a normal
-        // WindowGroup its segments are buttons; under the XCTest fallback
-        // window they show up as radio buttons instead.
-        let byTitle = app.segmentedControls.buttons["Places"]
-        if byTitle.waitForExistence(timeout: 2) {
-            byTitle.clickOrTap()
-            return
-        }
-        let byRadio = app.radioButtons["Places"]
-        XCTAssertTrue(byRadio.waitForExistence(timeout: 8), "Places tab should exist")
-        byRadio.clickOrTap()
+        let inTabBar = app.tabBars.buttons["Places"]
+        XCTAssertTrue(inTabBar.waitForExistence(timeout: 8), "Places tab should exist")
+        inTabBar.clickOrTap()
     }
 
     func testEmptyLibrary() {

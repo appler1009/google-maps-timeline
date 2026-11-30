@@ -270,7 +270,7 @@ struct PlaceRenameView: View {
                 } label: {
                     suggestionRow(suggestion, highlighted: highlightedIndex == index)
                 }
-                .buttonStyle(.plain)
+                .suggestionButtonStyle()
                 .listRowBackground(rowBackground(highlighted: highlightedIndex == index))
                 .accessibilityLabel(suggestion.accessibilityLabel)
                 .accessibilityAddTraits(highlightedIndex == index ? .isSelected : [])

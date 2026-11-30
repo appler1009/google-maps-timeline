@@ -23,6 +23,8 @@ struct PlaceNameSuggestion: Identifiable, Hashable {
     /// you have already visited. Carried separately from `subtitle` because the
     /// ranker reasons about it and the subtitle is display text.
     var category: String? = nil
+    /// Street address, when MapKit gave one along with the result.
+    var address: String? = nil
     /// Where the place is, when the suggestion already knows. Results from typing
     /// come from MKLocalSearchCompleter, which carries no coordinate at all — ask
     /// `PlaceNameSuggester.coordinate(for:)` rather than reading this directly.
@@ -198,6 +200,17 @@ final class PlaceNameSuggester: NSObject, MKLocalSearchCompleterDelegate {
         nearbyMap = poiSuggestions
         addressHint = reverse
         rebuild()
+    }
+
+    /// The address MapKit has for the nearby place of this name. Better than
+    /// asking what is at a recorded coordinate, which can be a door or two out.
+    func mapAddress(named name: String, near coordinate: CLLocationCoordinate2D) -> String? {
+        nearbyMap.first { row in
+            guard row.title.caseInsensitiveCompare(name) == .orderedSame, let there = row.coordinate else {
+                return false
+            }
+            return RoutePlanner.meters(coordinate, there) <= PlaceGuessRanker.sameBranch
+        }?.address
     }
 
     /// Where a suggestion actually is.

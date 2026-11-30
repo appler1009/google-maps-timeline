@@ -13,6 +13,7 @@ struct MoveVisitView: View {
 
     @State private var suggester = PlaceNameSuggester()
     @State private var query = ""
+    private let addressBook = PlaceAddressBook.shared
     @FocusState private var searchFocused: Bool
 
     var body: some View {
@@ -33,7 +34,10 @@ struct MoveVisitView: View {
                 } header: {
                     Text("Move this stay to")
                 } footer: {
-                    Text("Only this stay moves. Everything else at \(currentName) stays where it is.")
+                    Text("Only this stay moves. Everything else at \(currentPlaceText) stays where it is.")
+                        .onAppear {
+                            if let currentCoordinate { addressBook.request(currentCoordinate) }
+                        }
                 }
 
                 if suggester.isLoading && suggester.suggestions.isEmpty {
@@ -53,13 +57,18 @@ struct MoveVisitView: View {
                             } label: {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(suggestion.title).foregroundStyle(Palette.parchment)
+                                    if let address = address(for: suggestion) {
+                                        Text(address).font(.caption).foregroundStyle(Palette.muted)
+                                    }
                                     if let subtitle = suggestion.subtitle, !subtitle.isEmpty {
                                         Text(subtitle).font(.caption).foregroundStyle(Palette.muted)
                                     }
                                 }
+                                .fillsSuggestionRow()
                             }
-                            .buttonStyle(.plain)
+                            .suggestionButtonStyle()
                             .accessibilityIdentifier("move-visit-suggestion")
+                            .onAppear { requestAddress(for: suggestion) }
                         }
                     }
                 }
@@ -83,6 +92,33 @@ struct MoveVisitView: View {
     private var currentName: String {
         guard let place = store.place(for: visit.placeKey) else { return "this place" }
         return store.displayName(for: place)
+    }
+
+    private var currentCoordinate: CLLocationCoordinate2D? {
+        store.place(for: visit.placeKey)?.coordinate ?? visit.coordinate
+    }
+
+    /// The place being left, with its address once that is known.
+    private var currentPlaceText: String {
+        guard let currentCoordinate,
+              let address = suggester.mapAddress(named: currentName, near: currentCoordinate)
+                ?? addressBook.address(at: currentCoordinate)
+        else { return currentName }
+        return "\(currentName) (\(address))"
+    }
+
+    private func address(for suggestion: PlaceNameSuggestion) -> String? {
+        if let address = suggestion.address { return address }
+        // A typed result and a bare address already say where they are.
+        guard suggestion.source != .address, let coordinate = suggestion.coordinate else { return nil }
+        return suggester.mapAddress(named: suggestion.title, near: coordinate)
+            ?? addressBook.address(at: coordinate)
+    }
+
+    private func requestAddress(for suggestion: PlaceNameSuggestion) {
+        guard suggestion.address == nil, suggestion.source != .address,
+              let coordinate = suggestion.coordinate else { return }
+        addressBook.request(coordinate)
     }
 
     private func configureSearch() {

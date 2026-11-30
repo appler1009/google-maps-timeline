@@ -60,8 +60,9 @@ struct SetPlaceLocationView: View {
                                         Text(subtitle).font(.caption).foregroundStyle(Palette.muted)
                                     }
                                 }
+                                .fillsSuggestionRow()
                             }
-                            .buttonStyle(.plain)
+                            .suggestionButtonStyle()
                             .accessibilityIdentifier("set-location-suggestion")
                         }
                     }

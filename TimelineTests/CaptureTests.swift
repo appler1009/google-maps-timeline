@@ -544,6 +544,62 @@ final class PlaceGuessRankerTests: XCTestCase {
     }
 }
 
+@MainActor
+final class PlaceAddressBookTests: XCTestCase {
+    private let here = CLLocationCoordinate2D(latitude: 49.2645, longitude: -123.2460)
+
+    private final class Calls {
+        var count = 0
+        var failing = false
+    }
+
+    private func makeBook(_ calls: Calls) -> PlaceAddressBook {
+        PlaceAddressBook { _ in
+            calls.count += 1
+            if calls.failing { throw URLError(.notConnectedToInternet) }
+            return "1 Main Street, Vancouver"
+        }
+    }
+
+    func testAPlaceIsAskedAboutOnce() async {
+        let calls = Calls()
+        let book = makeBook(calls)
+        XCTAssertNil(book.address(at: here))
+        book.request(here)
+        book.request(here)
+        await book.settle()
+        book.request(here)
+        await book.settle()
+        XCTAssertEqual(book.address(at: here), "1 Main Street, Vancouver")
+        XCTAssertEqual(calls.count, 1)
+    }
+
+    func testARefusedLookupCanBeAskedAgain() async {
+        let calls = Calls()
+        calls.failing = true
+        let book = makeBook(calls)
+        book.request(here)
+        await book.settle()
+        XCTAssertNil(book.address(at: here))
+        calls.failing = false
+        book.request(here)
+        await book.settle()
+        XCTAssertEqual(book.address(at: here), "1 Main Street, Vancouver")
+    }
+
+    func testAnAddressIsTheStreetAndCity() {
+        XCTAssertEqual(
+            CLPlacemark.shortAddress(number: "1", street: "Main Street", name: "Cafe", city: "Vancouver"),
+            "1 Main Street, Vancouver"
+        )
+        XCTAssertEqual(
+            CLPlacemark.shortAddress(number: nil, street: nil, name: "Stanley Park", city: "Vancouver"),
+            "Stanley Park, Vancouver"
+        )
+        XCTAssertNil(CLPlacemark.shortAddress(number: "1", street: nil, name: nil, city: nil))
+    }
+}
+
 // MARK: - Scripted sources
 
 final class ScriptedStopSource: StopSource {
