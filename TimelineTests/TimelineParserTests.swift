@@ -30,6 +30,24 @@ final class TimelineParserTests: XCTestCase {
         XCTAssertEqual(coordinate.longitude, Landmark.eiffelTower.longitude, accuracy: 0.000001)
     }
 
+    /// A trip the phone caught too few fixes of has no distance of its own. The
+    /// day still moved: the stays on either side say how far.
+    func testGapBetweenStaysCountsWhenTheTripHasNoDistance() {
+        let calendar = Calendar.current
+        func at(_ hour: Int, _ minute: Int = 0) -> Date {
+            calendar.date(from: DateComponents(year: 2026, month: 11, day: 28, hour: hour, minute: minute))!
+        }
+        let a = TimelineVisit(id: "a", start: at(9), end: at(10), coordinate: .init(latitude: 49.27, longitude: -123.25), semanticType: nil, placeKey: "a")
+        let b = TimelineVisit(id: "b", start: at(11), end: at(12), coordinate: .init(latitude: 49.28, longitude: -123.25), semanticType: nil, placeKey: "b")
+        let bare = TimelineActivity(id: "t", start: at(10, 5), end: at(10, 50), distance: 0, startCoordinate: nil, endCoordinate: nil, kind: .automobile)
+        let legs = TimelineParser.unmeasuredLegs(visits: [a, b], activities: [bare])
+        XCTAssertEqual(legs.count, 1)
+        XCTAssertEqual(legs[0].meters, 1112, accuracy: 20)
+
+        let measured = TimelineActivity(id: "m", start: at(10, 5), end: at(10, 50), distance: 1500, startCoordinate: nil, endCoordinate: nil, kind: .automobile)
+        XCTAssertTrue(TimelineParser.unmeasuredLegs(visits: [a, b], activities: [measured]).isEmpty)
+    }
+
     /// A night at home that starts one evening and ends the next afternoon is one
     /// stay. Each day shows the part of it that fell on that day.
     func testAStayThatRunsPastMidnightShowsOnBothDays() throws {

@@ -132,7 +132,18 @@ enum TimelineParser {
                 day = next
             }
         }
-        for activity in deduplicated(batch.activities) {
+        let measuredActivities = deduplicated(batch.activities)
+        // A trip the phone only saw one fix of has no distance and no endpoints,
+        // so a day of stays and moves read "0 km". The stays on either side still
+        // say where it went: count the straight line between them, but only where
+        // no measured trip already covers that gap.
+        for leg in unmeasuredLegs(visits: batch.visits, activities: measuredActivities) {
+            let key = dayKey(leg.start)
+            var bucket = daysMap[key] ?? DayBucket()
+            bucket.travelMeters += leg.meters
+            daysMap[key] = bucket
+        }
+        for activity in measuredActivities {
             let meters = effectiveDistance(activity)
             let span = max(activity.end.timeIntervalSince(activity.start), 1)
             var cursor = activity.start
@@ -505,6 +516,35 @@ enum TimelineParser {
         guard let start = activity.startCoordinate, let end = activity.endCoordinate else { return 0 }
         return CLLocation(latitude: start.latitude, longitude: start.longitude)
             .distance(from: CLLocation(latitude: end.latitude, longitude: end.longitude))
+    }
+
+    /// Straight-line moves between consecutive stays at different places, for
+    /// gaps in which no activity has a distance of its own.
+    static func unmeasuredLegs(
+        visits: [TimelineVisit],
+        activities: [TimelineActivity]
+    ) -> [(start: Date, meters: Double)] {
+        let ordered = visits
+            .filter { $0.coordinate != nil && $0.end > $0.start }
+            .sorted { $0.start < $1.start }
+        var legs: [(start: Date, meters: Double)] = []
+        var previous: TimelineVisit?
+        for visit in ordered {
+            defer { if previous == nil || visit.end > previous!.end { previous = visit } }
+            guard let last = previous, let here = last.coordinate, let there = visit.coordinate else { continue }
+            let gapStart = last.end
+            let gapEnd = visit.start
+            // Back-to-back or overlapping stays: nothing happened in between.
+            guard gapEnd > gapStart, gapEnd.timeIntervalSince(gapStart) <= 12 * 3600 else { continue }
+            let meters = CLLocation(latitude: here.latitude, longitude: here.longitude)
+                .distance(from: CLLocation(latitude: there.latitude, longitude: there.longitude))
+            guard meters >= 150 else { continue }
+            let measured = activities.contains { activity in
+                activity.start < gapEnd && activity.end > gapStart && effectiveDistance(activity) > 1
+            }
+            if !measured { legs.append((gapStart, meters)) }
+        }
+        return legs
     }
 
     private static func nearestKind(_ date: Date, in kinds: [(Date, TravelKind)]) -> TravelKind {
