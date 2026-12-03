@@ -20,17 +20,14 @@ struct MoveVisitView: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Search for a place", text: $query)
-                        .focused($searchFocused)
-                        .submitLabel(.search)
-                        .accessibilityIdentifier("move-visit-search")
-                        .onKeyPress(.escape) {
-                            onDone()
-                            return .handled
-                        }
-                        .onChange(of: query) { _, value in
-                            suggester.updateQuery(value)
-                        }
+                    PlaceSearchField(
+                        prompt: "Search for a place",
+                        query: $query,
+                        suggester: suggester,
+                        focus: $searchFocused,
+                        identifier: "move-visit-search",
+                        onEscape: onDone
+                    )
                 } header: {
                     Text("Move this stay to")
                 } footer: {
@@ -40,38 +37,13 @@ struct MoveVisitView: View {
                         }
                 }
 
-                if suggester.isLoading && suggester.suggestions.isEmpty {
-                    Section {
-                        HStack(spacing: 10) {
-                            ProgressView()
-                            Text("Looking up nearby places…").foregroundStyle(Palette.muted)
-                        }
-                    }
-                }
-
-                if !suggester.suggestions.isEmpty {
-                    Section("Suggestions") {
-                        ForEach(suggester.suggestions) { suggestion in
-                            Button {
-                                move(to: suggestion)
-                            } label: {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(suggestion.title).foregroundStyle(Palette.parchment)
-                                    if let address = address(for: suggestion) {
-                                        Text(address).font(.caption).foregroundStyle(Palette.muted)
-                                    }
-                                    if let subtitle = suggestion.subtitle, !subtitle.isEmpty {
-                                        Text(subtitle).font(.caption).foregroundStyle(Palette.muted)
-                                    }
-                                }
-                                .fillsSuggestionRow()
-                            }
-                            .suggestionButtonStyle()
-                            .accessibilityIdentifier("move-visit-suggestion")
-                            .onAppear { requestAddress(for: suggestion) }
-                        }
-                    }
-                }
+                PlaceSuggestionSections(
+                    suggester: suggester,
+                    identifier: "move-visit-suggestion",
+                    detail: address(for:),
+                    onRowAppear: requestAddress(for:),
+                    onChoose: move(to:)
+                )
             }
             .formStyle(.grouped)
             .navigationTitle("Move Stay")
@@ -124,7 +96,7 @@ struct MoveVisitView: View {
     private func configureSearch() {
         let centre = visit.coordinate
             ?? store.place(for: visit.placeKey)?.coordinate
-            ?? CLLocationCoordinate2D(latitude: 49.25, longitude: -123.12)
+            ?? Geo.fallbackCentre
         suggester.configure(
             around: centre,
             // The place it is wrongly attached to is not a useful suggestion.
@@ -154,19 +126,9 @@ struct MoveVisitView: View {
 }
 
 extension View {
-    /// A modifier rather than an inline sheet, to keep SelectionCard's body inside
-    /// what the type checker will take in one piece.
     func moveVisitSheet(visit: Binding<TimelineVisit?>, store: TimelineStore) -> some View {
-        sheet(isPresented: Binding(
-            get: { visit.wrappedValue != nil },
-            set: { if !$0 { visit.wrappedValue = nil } }
-        )) {
-            if let value = visit.wrappedValue {
-                MoveVisitView(visit: value, store: store) { visit.wrappedValue = nil }
-                    #if os(macOS)
-                    .frame(width: 460, height: 520)
-                    #endif
-            }
+        placeSearchSheet(visit) { value, done in
+            MoveVisitView(visit: value, store: store, onDone: done)
         }
     }
 }

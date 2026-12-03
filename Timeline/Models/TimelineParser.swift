@@ -182,7 +182,7 @@ enum TimelineParser {
             daysMap[key] = bucket
         }
 
-        let fallback = CLLocationCoordinate2D(latitude: 49.25, longitude: -123.12)
+        let fallback = Geo.fallbackCentre
         let days = daysMap.keys.sorted(by: >).map { day -> DayRecord in
             let bucket = daysMap[day]!
             let visitsSorted = bucket.visits.sorted { $0.start < $1.start }

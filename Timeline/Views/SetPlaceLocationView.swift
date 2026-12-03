@@ -22,17 +22,14 @@ struct SetPlaceLocationView: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Search for the real place", text: $query)
-                        .focused($searchFocused)
-                        .submitLabel(.search)
-                        .accessibilityIdentifier("set-location-search")
-                        .onKeyPress(.escape) {
-                            onDone()
-                            return .handled
-                        }
-                        .onChange(of: query) { _, value in
-                            suggester.updateQuery(value)
-                        }
+                    PlaceSearchField(
+                        prompt: "Search for the real place",
+                        query: $query,
+                        suggester: suggester,
+                        focus: $searchFocused,
+                        identifier: "set-location-search",
+                        onEscape: onDone
+                    )
                 } header: {
                     Text("Where is \(store.displayName(for: place))?")
                 } footer: {
@@ -48,25 +45,7 @@ struct SetPlaceLocationView: View {
                     }
                 }
 
-                if !suggester.suggestions.isEmpty {
-                    Section("Suggestions") {
-                        ForEach(suggester.suggestions) { suggestion in
-                            Button {
-                                choose(suggestion)
-                            } label: {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(suggestion.title).foregroundStyle(Palette.parchment)
-                                    if let subtitle = suggestion.subtitle, !subtitle.isEmpty {
-                                        Text(subtitle).font(.caption).foregroundStyle(Palette.muted)
-                                    }
-                                }
-                                .fillsSuggestionRow()
-                            }
-                            .suggestionButtonStyle()
-                            .accessibilityIdentifier("set-location-suggestion")
-                        }
-                    }
-                }
+                PlaceSuggestionSections(suggester: suggester, identifier: "set-location-suggestion", onChoose: choose)
 
                 if store.hasCorrectedLocation(place.id) {
                     Section {
@@ -102,7 +81,7 @@ struct SetPlaceLocationView: View {
     }
 
     private func configureSearch() {
-        let centre = place.coordinate ?? CLLocationCoordinate2D(latitude: 49.25, longitude: -123.12)
+        let centre = place.coordinate ?? Geo.fallbackCentre
         suggester.configure(
             around: centre,
             excludingPlaceID: place.id,
@@ -135,15 +114,9 @@ struct SetPlaceLocationView: View {
 
 extension View {
     func setPlaceLocationSheet(placeID: Binding<String?>, store: TimelineStore) -> some View {
-        sheet(isPresented: Binding(
-            get: { placeID.wrappedValue != nil },
-            set: { if !$0 { placeID.wrappedValue = nil } }
-        )) {
-            if let id = placeID.wrappedValue, let place = store.place(for: id) {
-                SetPlaceLocationView(place: place, store: store) { placeID.wrappedValue = nil }
-                    #if os(macOS)
-                    .frame(width: 460, height: 520)
-                    #endif
+        placeSearchSheet(placeID) { id, done in
+            if let place = store.place(for: id) {
+                SetPlaceLocationView(place: place, store: store, onDone: done)
             }
         }
     }
