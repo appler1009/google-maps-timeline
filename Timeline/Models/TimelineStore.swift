@@ -510,7 +510,8 @@ final class TimelineStore {
         if let batch = try? await database.loadBatch() {
             if isLoading { return }
             let name = (try? await database.latestSourceName()) ?? "Library"
-            let timeline = TimelineParser.assemble(batch, sourceName: name)
+            let timeline = await TimelineParser.assembleInBackground(batch, sourceName: name)
+            if isLoading { return }
             // The tidying above takes seconds, and a cloud fetch or the
             // recorder catching up reloads the library meanwhile — which
             // opens today's map. Applying over it cleared the day under
@@ -567,7 +568,7 @@ final class TimelineStore {
                 let source = (try? await database.latestSourceName()) ?? name
                 await refreshPlaceNames()
                 await pullPlaceIdentityFromCloud()
-                apply(TimelineParser.assemble(merged, sourceName: source))
+                apply(await TimelineParser.assembleInBackground(merged, sourceName: source))
             } catch {
                 loadError = error.localizedDescription
                 isLoading = false
@@ -713,7 +714,9 @@ final class TimelineStore {
             // Another ask landed while we read — fold it into a fresh pass so
             // we never paint a snapshot taken before the write.
             if reloadWanted { continue }
-            let timeline = TimelineParser.assemble(batch, sourceName: name, now: moment)
+            let timeline = await TimelineParser.assembleInBackground(batch, sourceName: name, now: moment)
+            // Asked again while that was laid out: lay out the newer library instead.
+            if reloadWanted { continue }
             layOut(timeline, at: moment)
             if let newest = timeline.days.first?.day {
                 TimelineLog.info(

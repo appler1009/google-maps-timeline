@@ -84,6 +84,18 @@ enum TimelineParser {
         return batch
     }
 
+    /// `assemble`, off the main thread. A few years of library take a second or
+    /// more to lay out, and on the main thread that froze the map as it opened.
+    static func assembleInBackground(
+        _ batch: TimelineBatch,
+        sourceName: String,
+        now: Date = Date()
+    ) async -> ParsedTimeline {
+        await Task.detached(priority: .userInitiated) {
+            assemble(batch, sourceName: sourceName, now: now)
+        }.value
+    }
+
     static func assemble(_ batch: TimelineBatch, sourceName: String, now: Date = Date()) -> ParsedTimeline {
         let calendar = Calendar.current
         var daysMap: [Date: DayBucket] = [:]
