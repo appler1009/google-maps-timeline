@@ -246,7 +246,9 @@ struct TimelineAppScene: View {
             namingRecordedStay = RecordedStayPresentation(seed: choice.recordedStay)
             return
         }
-        if let target = choice.mergeInto {
+        if choice.saved {
+            store.placeIdentityChangedElsewhere()
+        } else if let target = choice.mergeInto {
             store.mergePlace(from: choice.placeKey, into: target)
         } else if let name = choice.name {
             store.applyRecordedPlaceName(name, forPlaceKey: choice.placeKey)

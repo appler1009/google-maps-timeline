@@ -1093,6 +1093,16 @@ final class TimelineStore {
         }
     }
 
+    /// A name or merge someone else wrote to the library, such as a notification's.
+    func placeIdentityChangedElsewhere() {
+        Task {
+            await refreshPlaceIdentity()
+            await pushPlaceIdentityToCloud()
+            placeNameGeneration &+= 1
+            refreshFromLibrary()
+        }
+    }
+
     /// Apply a name the user picked straight from a visit notification. The key
     /// may be a place the app has not assembled yet, so this writes through to the
     /// library and reloads rather than going via `placesByID`.

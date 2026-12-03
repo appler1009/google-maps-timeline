@@ -428,6 +428,28 @@ final class TimelineRecorder {
         }
     }
 
+    /// A name picked straight from a visit notification. Saved here, while iOS
+    /// keeps the app awake for the tap: the app may be in the background with no
+    /// screen, and suspended or closed before one ever comes up.
+    @discardableResult
+    func applyChosenName(placeKey: String, name: String?, mergeInto target: String?) async -> Bool {
+        do {
+            if let target {
+                try await database.mergePlace(from: placeKey, into: target, targetSemantic: nil)
+            } else if let name, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                try await database.setPlaceName(placeKey: placeKey, name: name)
+            } else {
+                return false
+            }
+            TimelineLog.info("place named from notification", ["placeKey": placeKey, "merged": "\(target != nil)"])
+            NotificationCenter.default.post(name: .timelineLibraryChanged, object: nil)
+            return true
+        } catch {
+            TimelineLog.error("naming from notification failed", ["error": error.localizedDescription])
+            return false
+        }
+    }
+
     /// Trips recorded before rough fixes were ignored count them as travel.
     /// Measure again those whose fixes are all still held.
     private func remeasureRoughTripsOnce() async {
