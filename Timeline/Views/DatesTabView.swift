@@ -97,7 +97,10 @@ struct DatesTabView: View {
         ScrollViewReader { proxy in
             List(selection: Bindable(store).selectedDayID) {
                 let scale = store.distanceScaleMeters
-                ForEach(store.monthGroups, id: \.month) { group in
+                // Not keyed by the month's date: that is also the 1st's day,
+                // so the list took the section for a row of it and selected
+                // (and scrolled to) the header along with the 1st.
+                ForEach(store.monthGroups, id: \.month.timeIntervalSinceReferenceDate) { group in
                     Section {
                         ForEach(group.days) { day in
                             dayRow(day, scale: scale)
