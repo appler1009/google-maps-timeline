@@ -31,6 +31,7 @@
 		1994F8659D87D6274011F9E4 /* LuxCompanionPoolTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 565E0F050CCB9118DAC611F5 /* LuxCompanionPoolTests.swift */; };
 		1A4561B7EA7C84FBD32ED284 /* DatesTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C29D16CEF1ABDD0C66A0F87 /* DatesTabView.swift */; };
 		1ACE10F721E4F439B3D73E69 /* StopRepairTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB8F7FB10F4B9C7394C7A61D /* StopRepairTests.swift */; };
+		1AD64E2BE908E03E8E41F58C /* PlaceSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A2F917ACDAD3D8D27BE11C9 /* PlaceSearch.swift */; };
 		1D208523AE317032693F9545 /* MCPMapLookup.swift in Sources */ = {isa = PBXBuildFile; fileRef = E86F17483CBD93F47E5F1321 /* MCPMapLookup.swift */; };
 		1D8314A3B0A26F26DE99CCFE /* LuxPhotoLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F42083B6EA50D85B014CFA4 /* LuxPhotoLink.swift */; };
 		1EF12CF0AC955A2127C038B6 /* TimelineLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42F77A3F26A639DA1D9B8472 /* TimelineLog.swift */; };
@@ -102,6 +103,7 @@
 		68CE3AB978737A8BD4E1AA8A /* MotionSegmenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 174CA6AC718EC8110BFA031B /* MotionSegmenter.swift */; };
 		6A2D89A5617C0CBA9EFC16BC /* MCPSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8BEDF5407FEDA8CFA1A5410 /* MCPSettingsView.swift */; };
 		6BA54EB7F242E8F11379361E /* PlaceIdentitySync.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4B262EA915626D212E4F5F5 /* PlaceIdentitySync.swift */; };
+		6C6E9735D1E456173BA0AD1F /* TimelineKitMap.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AB644C79D3D4325A679F8EC /* TimelineKitMap.swift */; };
 		6DCB9C1145A01D9CFDD101B9 /* MarkerMapTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0F49A8E7037AC3A6458AD93 /* MarkerMapTests.swift */; };
 		6F3F4BE5D5D86FE95BA6A288 /* PlaceAddressBook.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7F813CB3E75CA0A192B2E81 /* PlaceAddressBook.swift */; };
 		6FF2F358C44A36A7DC05B478 /* TimelineDatabase.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6C2E6A823AF58F47F778B43 /* TimelineDatabase.swift */; };
@@ -181,10 +183,12 @@
 		BE33E41276AB920A3D9B547A /* DeviceHealthSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23A862CFA6951F8FB80E7E1D /* DeviceHealthSource.swift */; };
 		BE5A3265749B32A8E4661A68 /* MapCanvasView+iOS.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8EF9167F835586F0B2E5C8F5 /* MapCanvasView+iOS.swift */; };
 		BE71455F71F539A0E487FA4D /* Palette.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9E1B28FC5BF045913929FD4 /* Palette.swift */; };
+		BE9E8F18A385F00FBCE2A406 /* PlaceSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A2F917ACDAD3D8D27BE11C9 /* PlaceSearch.swift */; };
 		BFE52C226D35B6C19BCA1A39 /* SetPlaceLocationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA95E29E2060D32FA6E125D0 /* SetPlaceLocationView.swift */; };
 		C1E14A7834D9609E7975212B /* SidebarTabTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8EF13DAB56720F7D0E89CF7 /* SidebarTabTests.swift */; };
 		C25605D8FE6671B88A355B8E /* PlaceLocationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E287FB63343C613714A43C04 /* PlaceLocationTests.swift */; };
 		C29BAA64427740392049CADD /* LuxBonjourBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6AD31226AF36728CA62510E2 /* LuxBonjourBrowser.swift */; };
+		C369087215FA9BB4C60C762F /* TimelineKitMap.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AB644C79D3D4325A679F8EC /* TimelineKitMap.swift */; };
 		C36CFB977724E83B2402615A /* RoutePlannerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3743ECF459145619A53BAFE /* RoutePlannerTests.swift */; };
 		C4175DC2BC03FBDFF94E0EE8 /* SuggestionCoordinateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C85B263BE63A6FD3CBF6FAFB /* SuggestionCoordinateTests.swift */; };
 		C4F0F27A97285AB6F9B96309 /* VisitPhotoStrip.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19D6BC5356EA89FD2F53C904 /* VisitPhotoStrip.swift */; };
@@ -310,6 +314,7 @@
 		65CCC73028B6C647F56ABDDB /* VisitNotifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VisitNotifier.swift; sourceTree = "<group>"; };
 		668EEBFE37A08864E7B86FB0 /* TrackingSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackingSettings.swift; sourceTree = "<group>"; };
 		6A19F7BC9CF304A702197F76 /* PlaceNameSuggester.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaceNameSuggester.swift; sourceTree = "<group>"; };
+		6A2F917ACDAD3D8D27BE11C9 /* PlaceSearch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaceSearch.swift; sourceTree = "<group>"; };
 		6A498B0C8D72090AC4BAF657 /* TimelineModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimelineModels.swift; sourceTree = "<group>"; };
 		6AD31226AF36728CA62510E2 /* LuxBonjourBrowser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LuxBonjourBrowser.swift; sourceTree = "<group>"; };
 		6DA6D178D95EAD82BA6BC956 /* eiffel-tower-day.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "eiffel-tower-day.json"; sourceTree = "<group>"; };
@@ -333,6 +338,7 @@
 		8F895E08056A9011D506D07C /* PlaceEntityMigrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaceEntityMigrationTests.swift; sourceTree = "<group>"; };
 		8F98682C57BC32F76EC4E722 /* LuxShared */ = {isa = PBXFileReference; lastKnownFileType = folder; name = LuxShared; path = Vendor/LuxShared; sourceTree = SOURCE_ROOT; };
 		90632FA9D1FDE2C394D78D7E /* TimelineMacUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = TimelineMacUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		9AB644C79D3D4325A679F8EC /* TimelineKitMap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimelineKitMap.swift; sourceTree = "<group>"; };
 		9B28B4B752B995F6CDC6F28C /* PowerSourceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PowerSourceTests.swift; sourceTree = "<group>"; };
 		9E6BAFAEE844C25B64EFCA57 /* TimelineLogTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimelineLogTests.swift; sourceTree = "<group>"; };
 		A604B7E6CBD25EC104C00640 /* MCPValueTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPValueTests.swift; sourceTree = "<group>"; };
@@ -467,10 +473,12 @@
 				C9E1B28FC5BF045913929FD4 /* Palette.swift */,
 				C0FB43115EADDFA898A4E2E9 /* PlaceActions.swift */,
 				75D604A7F0EBB14A8B11077A /* PlaceRenameView.swift */,
+				6A2F917ACDAD3D8D27BE11C9 /* PlaceSearch.swift */,
 				AE0C55F36CDE87C8F7B92CA6 /* PlacesTabView.swift */,
 				BA95E29E2060D32FA6E125D0 /* SetPlaceLocationView.swift */,
 				E27C0E12EC51D3A3D0B395AC /* SidebarView.swift */,
 				82ECD6098781D0E441C5CEE4 /* TimelineAppScene.swift */,
+				9AB644C79D3D4325A679F8EC /* TimelineKitMap.swift */,
 				86B57175D931BF29A0BE2F9A /* TrackingSettingsView.swift */,
 				19D6BC5356EA89FD2F53C904 /* VisitPhotoStrip.swift */,
 			);
@@ -909,6 +917,7 @@
 				F63AEA2289CFB6250D530B40 /* PlaceNameSuggester.swift in Sources */,
 				A04B301AE9D38AD7562B2665 /* PlaceRanking.swift in Sources */,
 				92296AD651C936956782CEE7 /* PlaceRenameView.swift in Sources */,
+				1AD64E2BE908E03E8E41F58C /* PlaceSearch.swift in Sources */,
 				94DDC52ED4ED3A7403F980B4 /* PlacesTabView.swift in Sources */,
 				4301A7752F75D52B88909612 /* PowerSource.swift in Sources */,
 				931622D8BC51D41E309E61BE /* RoutePlanner.swift in Sources */,
@@ -922,6 +931,7 @@
 				CC411E381CDFA2707E218666 /* TimelineChangeLog.swift in Sources */,
 				A124241E29243B7A41A0CEE2 /* TimelineCloudSync.swift in Sources */,
 				6FF2F358C44A36A7DC05B478 /* TimelineDatabase.swift in Sources */,
+				C369087215FA9BB4C60C762F /* TimelineKitMap.swift in Sources */,
 				A1909CDF7C749AC78BBADA24 /* TimelineLaunch.swift in Sources */,
 				975265C3134BEF3B20A68A69 /* TimelineLog.swift in Sources */,
 				6606ECAF7069BB8248A5FB1A /* TimelineMapPlotter.swift in Sources */,
@@ -989,6 +999,7 @@
 				E2C517938A94BCFC60717CC9 /* PlaceNameSuggester.swift in Sources */,
 				D3DCAC6B4E27E77F960E3464 /* PlaceRanking.swift in Sources */,
 				7FE8672CD823E5AF443DE9FC /* PlaceRenameView.swift in Sources */,
+				BE9E8F18A385F00FBCE2A406 /* PlaceSearch.swift in Sources */,
 				BD627FE803563A5740BFC2B1 /* PlacesTabView.swift in Sources */,
 				7DA32D91ADB11824158E486A /* PowerSource.swift in Sources */,
 				F7982D38B7D6F507D5347CEB /* RoutePlanner.swift in Sources */,
@@ -1002,6 +1013,7 @@
 				579F5F748B4FA8F674CCD350 /* TimelineChangeLog.swift in Sources */,
 				B08C98E1BB32B569B77AD4BD /* TimelineCloudSync.swift in Sources */,
 				557DEBB2DFDC88D8C1285ACE /* TimelineDatabase.swift in Sources */,
+				6C6E9735D1E456173BA0AD1F /* TimelineKitMap.swift in Sources */,
 				ACDB06C09F4926234980A27E /* TimelineLaunch.swift in Sources */,
 				1EF12CF0AC955A2127C038B6 /* TimelineLog.swift in Sources */,
 				64875FF0A0A90DE354A8EFD1 /* TimelineMapPlotter.swift in Sources */,

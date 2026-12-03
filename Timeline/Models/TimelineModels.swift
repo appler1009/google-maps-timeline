@@ -18,6 +18,9 @@ enum SidebarTab: String, CaseIterable, Identifiable {
 }
 
 enum Geo {
+    /// Where to look when nothing says where: Vancouver, where the library began.
+    static let fallbackCentre = CLLocationCoordinate2D(latitude: 49.25, longitude: -123.12)
+
     static func coordinate(from geoURI: String?) -> CLLocationCoordinate2D? {
         guard let geoURI else { return nil }
         let utf8 = Array(geoURI.utf8)

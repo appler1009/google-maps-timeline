@@ -60,23 +60,3 @@ struct PlaceActionsMenu: View {
         .accessibilityIdentifier("place-actions-\(placeID)")
     }
 }
-
-extension View {
-    /// For the label of a suggestion button, so its blank space takes taps too.
-    func fillsSuggestionRow() -> some View {
-        frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-    }
-
-    /// A suggestion button that answers anywhere along its row. On iOS a list's
-    /// own button style does that, margins included, where the plain style stops
-    /// at the label. On the Mac that style would draw a push button.
-    @ViewBuilder
-    func suggestionButtonStyle() -> some View {
-        #if os(macOS)
-        buttonStyle(.plain)
-        #else
-        self
-        #endif
-    }
-}

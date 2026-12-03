@@ -28,7 +28,7 @@ final class TimelineStore {
     var loadError: String?
     var sourceName: String?
     var focusRegion = MKCoordinateRegion(
-        center: CLLocationCoordinate2D(latitude: 49.25, longitude: -123.12),
+        center: Geo.fallbackCentre,
         span: MKCoordinateSpan(latitudeDelta: 0.2, longitudeDelta: 0.2)
     )
     var focusGeneration: UInt64 = 0

@@ -31,17 +31,14 @@ struct AddVisitView: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Search for a place", text: $query)
-                        .focused($searchFocused)
-                        .submitLabel(.search)
-                        .accessibilityIdentifier("add-visit-search")
-                        .onKeyPress(.escape) {
-                            onDone()
-                            return .handled
-                        }
-                        .onChange(of: query) { _, value in
-                            suggester.updateQuery(value)
-                        }
+                    PlaceSearchField(
+                        prompt: "Search for a place",
+                        query: $query,
+                        suggester: suggester,
+                        focus: $searchFocused,
+                        identifier: "add-visit-search",
+                        onEscape: onDone
+                    )
                 } header: {
                     Text("Place")
                 } footer: {
@@ -113,35 +110,8 @@ struct AddVisitView: View {
         .dismissesOnEscape(onDone)
     }
 
-    @ViewBuilder
     private var suggestionList: some View {
-        if suggester.isLoading && suggester.suggestions.isEmpty {
-            Section {
-                HStack(spacing: 10) {
-                    ProgressView()
-                    Text("Looking up nearby places…").foregroundStyle(Palette.muted)
-                }
-            }
-        }
-        if !suggester.suggestions.isEmpty {
-            Section("Suggestions") {
-                ForEach(suggester.suggestions) { suggestion in
-                    Button {
-                        choose(suggestion)
-                    } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(suggestion.title).foregroundStyle(Palette.parchment)
-                            if let subtitle = suggestion.subtitle, !subtitle.isEmpty {
-                                Text(subtitle).font(.caption).foregroundStyle(Palette.muted)
-                            }
-                        }
-                        .fillsSuggestionRow()
-                    }
-                    .suggestionButtonStyle()
-                    .accessibilityIdentifier("add-visit-suggestion")
-                }
-            }
-        }
+        PlaceSuggestionSections(suggester: suggester, identifier: "add-visit-suggestion", onChoose: choose)
     }
 
     private var timesAreInOrder: Bool { end >= start }
@@ -178,7 +148,7 @@ struct AddVisitView: View {
         }
         let centre = store.day(for: day)?.region.center
             ?? store.parsed?.places.compactMap(\.coordinate).first
-            ?? CLLocationCoordinate2D(latitude: 49.25, longitude: -123.12)
+            ?? Geo.fallbackCentre
         // Where the day's stops were, not only the middle of them: a day spent
         // at both ends of a city has its middle somewhere nobody went.
         let stops = (store.day(for: day)?.visits ?? []).compactMap(\.coordinate)
@@ -246,19 +216,9 @@ struct AddVisitView: View {
 }
 
 extension View {
-    /// Kept as a modifier rather than an inline sheet: SelectionCard's body is
-    /// already at the edge of what the type checker will do in one piece.
     func addVisitSheet(day: Binding<Date?>, store: TimelineStore) -> some View {
-        sheet(isPresented: Binding(
-            get: { day.wrappedValue != nil },
-            set: { if !$0 { day.wrappedValue = nil } }
-        )) {
-            if let value = day.wrappedValue {
-                AddVisitView(day: value, store: store) { day.wrappedValue = nil }
-                    #if os(macOS)
-                    .frame(width: 460, height: 520)
-                    #endif
-            }
+        placeSearchSheet(day) { value, done in
+            AddVisitView(day: value, store: store, onDone: done)
         }
     }
 }
