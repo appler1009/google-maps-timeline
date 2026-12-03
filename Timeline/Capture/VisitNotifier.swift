@@ -13,6 +13,8 @@ struct VisitNameChoice {
     /// The stay the notification was about, when the tap should open the add-stay sheet.
     let recordedStay: RecordedStaySeed?
     let opensAddVisit: Bool
+    /// The name or merge is already in the library; the screen only has to catch up.
+    var saved = false
 }
 
 /// Local notifications for finished stays, with the name guesses as actions.
@@ -166,12 +168,23 @@ final class VisitNotifier: NSObject, UNUserNotificationCenterDelegate {
             action: response.actionIdentifier,
             info: info
         ) else { return }
+        // A guess action does not bring the app forward, so save it now rather
+        // than leave it in memory for a screen that may never appear.
+        var saved = false
+        if !decision.opensAddVisit {
+            saved = await TimelineRecorder.shared.applyChosenName(
+                placeKey: decision.placeKey,
+                name: decision.name,
+                mergeInto: decision.mergeInto
+            )
+        }
         let choice = VisitNameChoice(
             placeKey: decision.placeKey,
             name: decision.name,
             mergeInto: decision.mergeInto,
             recordedStay: decision.recordedStay,
-            opensAddVisit: decision.opensAddVisit
+            opensAddVisit: decision.opensAddVisit,
+            saved: saved
         )
         await MainActor.run {
             VisitNotifier.shared.deliver(choice)

@@ -1039,6 +1039,39 @@ final class TimelineRecorderTests: XCTestCase {
         XCTAssertEqual(remote.map(\.placeKey), [visit.placeKey])
     }
 
+    func testANameChosenInANotificationIsSavedWithoutTheApp() async throws {
+        let (recorder, _, _, database, url) = makeRecorder()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let start = Date(timeIntervalSinceNow: -3_600)
+        func stay(_ id: String, _ place: String, north: Double) -> TimelineVisit {
+            TimelineVisit(
+                id: id,
+                start: start,
+                end: start.addingTimeInterval(1_800),
+                coordinate: offset(home, metersNorth: north),
+                semanticType: nil,
+                placeKey: place
+            )
+        }
+        try await database.record(batch: TimelineBatch(
+            visits: [stay("v1", "49.1934,-123.1799", north: 0), stay("v2", "airport", north: 300),
+                     stay("v3", "49.2000,-123.1000", north: 900)],
+            activities: [],
+            paths: []
+        ))
+
+        let merged = await recorder.applyChosenName(placeKey: "49.1934,-123.1799", name: "Airport", mergeInto: "airport")
+        let named = await recorder.applyChosenName(placeKey: "49.2000,-123.1000", name: "Cafe", mergeInto: nil)
+
+        XCTAssertTrue(merged)
+        XCTAssertTrue(named)
+        let loaded = try await database.loadBatch()
+        let batch = try XCTUnwrap(loaded)
+        XCTAssertEqual(batch.visits.first { $0.id == "v1" }?.placeKey, "airport")
+        let names = try await database.loadPlaceNames()
+        XCTAssertEqual(names["49.2000,-123.1000"], "Cafe")
+    }
+
     func testCatchingUpMeasuresRecentRoughTripsAgainOnce() async throws {
         let (recorder, _, _, database, url) = makeRecorder()
         defer { try? FileManager.default.removeItem(at: url) }
