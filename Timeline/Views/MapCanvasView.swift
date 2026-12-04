@@ -253,7 +253,8 @@ private struct TimelineKitMapHost: View {
                     annotationTitles: store.mapAnnotationTitles(),
                     annotationCoordinates: store.mapAnnotationCoordinates(),
                     onSelectVisit: { store.focusVisit(id: $0) },
-                    legendCoverage: store.legendCoverage
+                    legendCoverage: store.legendCoverage,
+                    chromeInsets: geo.safeAreaInsets
                 )
                 .frame(width: geo.size.width, height: geo.size.height)
             }
@@ -273,7 +274,9 @@ private struct TimelineKitMapHost: View {
         #if os(iOS)
         .ignoresSafeArea()
         #else
-        .ignoresSafeArea(.container, edges: .top)
+        // Under the title bar and the sidebar, whose glass then shows the map
+        // itself. The insets it reports say how much of it they cover.
+        .ignoresSafeArea(.container, edges: [.top, .leading])
         #endif
     }
 }
