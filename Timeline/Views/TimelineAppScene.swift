@@ -288,8 +288,8 @@ struct TimelineAppScene: View {
             MapCanvasView()
                 #if os(iOS)
                 .toolbar(.hidden, for: .navigationBar)
-                #endif
                 .timelineBackgroundExtension()
+                #endif
         }
         .navigationSplitViewStyle(.balanced)
         .toolbar { appToolbar }

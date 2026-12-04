@@ -31,6 +31,9 @@ struct TimelineKitMap {
     /// Points of map the legend sheet covers at the bottom. Zero on the Mac,
     /// where the legend sits beside the map rather than over it.
     var legendCoverage: CGFloat
+    /// What the window's chrome covers of the map: on the Mac the title bar and
+    /// the sidebar, which the map runs under so their glass shows it.
+    var chromeInsets = EdgeInsets()
 
     func makeCoordinator() -> TimelineMapCoordinator {
         TimelineMapCoordinator()
@@ -56,7 +59,8 @@ struct TimelineKitMap {
             annotationTitles: annotationTitles,
             annotationCoordinates: annotationCoordinates,
             onSelectVisit: onSelectVisit,
-            legendCoverage: legendCoverage
+            legendCoverage: legendCoverage,
+            chromeInsets: chromeInsets
         )
     }
 }
@@ -75,6 +79,7 @@ final class TimelineMapCoordinator: NSObject, MKMapViewDelegate {
     private var lastPlaceNameGeneration: UInt64 = .max
     private var lastRegion: MKCoordinateRegion?
     private var lastLegendCoverage: CGFloat = -1
+    private var chromeInsets = EdgeInsets()
     private var overlayRenderers: [ObjectIdentifier: MKOverlayRenderer] = [:]
     private var contentTick: UInt64 = 0
     private var pathTick: UInt64 = 0
@@ -108,7 +113,8 @@ final class TimelineMapCoordinator: NSObject, MKMapViewDelegate {
         annotationTitles: [String: String],
         annotationCoordinates: [String: CLLocationCoordinate2D],
         onSelectVisit: @escaping (String) -> Void,
-        legendCoverage: CGFloat
+        legendCoverage: CGFloat,
+        chromeInsets: EdgeInsets
     ) {
         self.onSelectVisit = onSelectVisit
         latestDay = day
@@ -168,15 +174,19 @@ final class TimelineMapCoordinator: NSObject, MKMapViewDelegate {
                 TimelineMapPlotter.applyTitles(annotationTitles, to: map)
             }
         }
+        let chromeMoved = abs(chromeInsets.leading - self.chromeInsets.leading) > 0.5
+            || abs(chromeInsets.top - self.chromeInsets.top) > 0.5
         if generation != lastGeneration {
             lastGeneration = generation
             lastRegion = region
             lastLegendCoverage = legendCoverage
+            self.chromeInsets = chromeInsets
             applyRegion(map: map, region: region, animated: animated)
-        } else if abs(legendCoverage - lastLegendCoverage) > 0.5 {
+        } else if abs(legendCoverage - lastLegendCoverage) > 0.5 || chromeMoved {
             lastLegendCoverage = legendCoverage
-            // Sheet tier changes the usable map frame — always refit the current
-            // focus into the visible gap (low / middle / high), even after a pan.
+            self.chromeInsets = chromeInsets
+            // The sheet changing tier, or the sidebar opening or closing, changes
+            // the part of the map you can see: refit the focus into it, even after a pan.
             if let region = lastRegion {
                 applyRegion(map: map, region: region, animated: true)
             }
@@ -199,13 +209,40 @@ final class TimelineMapCoordinator: NSObject, MKMapViewDelegate {
             )
         }
         #else
-        let apply = { map.setRegion(region, animated: animated) }
+        // The map runs under the title bar and the sidebar. Frame the focus in
+        // the part beside them.
+        let padding = NSEdgeInsets(
+            top: chromeInsets.top + 16,
+            left: chromeInsets.leading + 24,
+            bottom: 24,
+            right: 24
+        )
+        let apply = {
+            map.setVisibleMapRect(Self.mapRect(for: region), edgePadding: padding, animated: animated)
+        }
         #endif
         if map.bounds.width < 8 {
             DispatchQueue.main.async(execute: apply)
         } else {
             apply()
         }
+    }
+
+    private static func mapRect(for region: MKCoordinateRegion) -> MKMapRect {
+        let a = MKMapPoint(CLLocationCoordinate2D(
+            latitude: region.center.latitude + region.span.latitudeDelta / 2,
+            longitude: region.center.longitude - region.span.longitudeDelta / 2
+        ))
+        let b = MKMapPoint(CLLocationCoordinate2D(
+            latitude: region.center.latitude - region.span.latitudeDelta / 2,
+            longitude: region.center.longitude + region.span.longitudeDelta / 2
+        ))
+        return MKMapRect(
+            x: min(a.x, b.x),
+            y: min(a.y, b.y),
+            width: abs(a.x - b.x),
+            height: abs(a.y - b.y)
+        )
     }
 
     #if os(iOS)
@@ -226,22 +263,6 @@ final class TimelineMapCoordinator: NSObject, MKMapViewDelegate {
         )
     }
 
-    private static func mapRect(for region: MKCoordinateRegion) -> MKMapRect {
-        let a = MKMapPoint(CLLocationCoordinate2D(
-            latitude: region.center.latitude + region.span.latitudeDelta / 2,
-            longitude: region.center.longitude - region.span.longitudeDelta / 2
-        ))
-        let b = MKMapPoint(CLLocationCoordinate2D(
-            latitude: region.center.latitude - region.span.latitudeDelta / 2,
-            longitude: region.center.longitude + region.span.longitudeDelta / 2
-        ))
-        return MKMapRect(
-            x: min(a.x, b.x),
-            y: min(a.y, b.y),
-            width: abs(a.x - b.x),
-            height: abs(a.y - b.y)
-        )
-    }
     #endif
 
     private func crossfade(map: MKMapView, rebuild: @escaping () -> Void) {
