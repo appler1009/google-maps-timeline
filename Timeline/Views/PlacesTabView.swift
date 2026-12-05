@@ -132,7 +132,7 @@ struct PlaceRow: View {
             Spacer(minLength: 4)
             PlaceActionsMenu(placeID: place.id, onRename: onRename, onSetLocation: onSetLocation)
         }
-        .padding(.vertical, 4)
+        .sidebarRowPadding()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("place-\(place.id)")
         .accessibilityAddTraits(.isButton)

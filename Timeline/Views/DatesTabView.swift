@@ -197,7 +197,7 @@ struct DayRow: View, Equatable {
             }
             .frame(width: barWidth, alignment: .trailing)
         }
-        .padding(.vertical, 4)
+        .sidebarRowPadding()
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("day-row")
         .accessibilityAddTraits(.isButton)

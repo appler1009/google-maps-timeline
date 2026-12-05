@@ -192,6 +192,16 @@ extension View {
             .overlay { shape.strokeBorder(Palette.parchment.opacity(0.14), lineWidth: 1) }
     }
 
+    /// The room around a row's text in either list. The Mac's highlight
+    /// runs close to the edges, so the text keeps more space there.
+    func sidebarRowPadding() -> some View {
+        #if os(macOS)
+        padding(.vertical, 7).padding(.horizontal, 6)
+        #else
+        padding(.vertical, 4)
+        #endif
+    }
+
     /// The highlight behind the selected row of either list. The Mac has
     /// none of its own: the list's accent highlight is enough there.
     func sidebarRowBackground(isSelected: Bool) -> some View {
