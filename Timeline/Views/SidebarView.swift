@@ -192,11 +192,17 @@ extension View {
             .overlay { shape.strokeBorder(Palette.parchment.opacity(0.14), lineWidth: 1) }
     }
 
-    /// The highlight behind the selected row of either list.
+    /// The highlight behind the selected row of either list. The Mac has
+    /// none of its own: the list's accent highlight is enough there.
     func sidebarRowBackground(isSelected: Bool) -> some View {
-        listRowBackground(
+        #if os(macOS)
+        let showsFill = false
+        #else
+        let showsFill = isSelected
+        #endif
+        return listRowBackground(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(isSelected ? Palette.parchment.opacity(0.14) : Color.clear)
+                .fill(showsFill ? Palette.parchment.opacity(0.14) : Color.clear)
                 .padding(.vertical, 1)
         )
     }
