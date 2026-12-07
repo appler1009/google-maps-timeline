@@ -7,6 +7,44 @@ struct LuxDiscoveredHost: Identifiable, Hashable, Sendable {
     let name: String
     let endpoint: NWEndpoint
     let protocolVersion: Int
+    /// What the user typed, for a Mac reached at an address rather than found
+    /// on this Wi-Fi.
+    var address: String? = nil
+
+    /// The port the Mac's companion asks for first (`CompanionPreferredPort` in
+    /// Lux; the vendored LuxShared is older than it).
+    static let companionPort: UInt16 = 47_815
+
+    /// A Mac at "host" or "host:port" (a Tailscale name or IP, say), for when
+    /// Bonjour can't see it. Without a port it is the one the Mac asks for first.
+    static func at(address: String) -> LuxDiscoveredHost? {
+        let typed = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        var host = Substring(typed)
+        var port = companionPort
+        if host.hasPrefix("["), let close = host.firstIndex(of: "]") {
+            let rest = host[host.index(after: close)...]
+            if !rest.isEmpty {
+                guard rest.hasPrefix(":"), let number = UInt16(rest.dropFirst()) else { return nil }
+                port = number
+            }
+            host = host[host.index(after: host.startIndex)..<close]
+        } else if host.filter({ $0 == ":" }).count == 1, let colon = host.firstIndex(of: ":") {
+            // More than one colon is a bare IPv6 address, which has no port.
+            guard let number = UInt16(host[host.index(after: colon)...]) else { return nil }
+            port = number
+            host = host[..<colon]
+        }
+        guard !host.isEmpty, !host.contains(where: { $0.isWhitespace || $0 == "/" }),
+              port != 0, let endpointPort = NWEndpoint.Port(rawValue: port)
+        else { return nil }
+        return LuxDiscoveredHost(
+            id: "address:\(typed)",
+            name: typed,
+            endpoint: .hostPort(host: NWEndpoint.Host(String(host)), port: endpointPort),
+            protocolVersion: 1,
+            address: typed
+        )
+    }
 }
 
 @Observable
@@ -14,6 +52,8 @@ struct LuxDiscoveredHost: Identifiable, Hashable, Sendable {
 final class LuxBonjourBrowser {
     private(set) var discovered: [LuxDiscoveredHost] = []
     private(set) var isSearching = false
+    /// The system is not letting the app look: Local Network is switched off.
+    private(set) var isBlocked = false
     private var browser: NWBrowser?
 
     func start() {
@@ -22,7 +62,12 @@ final class LuxBonjourBrowser {
         let browser = NWBrowser(for: .bonjour(type: "_lux-library._tcp", domain: nil), using: .tcp)
         browser.stateUpdateHandler = { [weak self] state in
             Task { @MainActor in
-                if case .failed = state { self?.isSearching = false }
+                switch state {
+                case .failed: self?.isSearching = false
+                case .waiting: self?.isBlocked = true
+                case .ready: self?.isBlocked = false
+                default: break
+                }
             }
         }
         browser.browseResultsChangedHandler = { [weak self] results, _ in
@@ -38,6 +83,14 @@ final class LuxBonjourBrowser {
         browser?.cancel()
         browser = nil
         isSearching = false
+        isBlocked = false
+    }
+
+    /// Looks afresh. `start()` does nothing while a browser exists, even one
+    /// that has failed or gone quiet.
+    func restart() {
+        stop()
+        start()
     }
 
     private func apply(_ results: Set<NWBrowser.Result>) {

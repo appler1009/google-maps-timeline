@@ -165,6 +165,7 @@
 		AB4BA78FE075A27C51398F99 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F38FDE28A77697434B262F4C /* Assets.xcassets */; };
 		ACDB06C09F4926234980A27E /* TimelineLaunch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8DF68F06E1121E88E519C9BC /* TimelineLaunch.swift */; };
 		AF6D80DC85AE05797F4B2A65 /* CaptureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B79901C791A24DE1AB1AEA0 /* CaptureTests.swift */; };
+		AFCE7046CA10AE6B8D70FE97 /* LuxHostTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 265D90641023A39E8B7B2E9C /* LuxHostTests.swift */; };
 		AFFE5021B10D3A2EB4C0568F /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F38FDE28A77697434B262F4C /* Assets.xcassets */; };
 		B08C98E1BB32B569B77AD4BD /* TimelineCloudSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFC359E1EFD3A868987CD753 /* TimelineCloudSync.swift */; };
 		B0A875E3A9D778B59292C223 /* LuxCompanionTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0FE6242695DDA947697A34B /* LuxCompanionTransport.swift */; };
@@ -214,6 +215,7 @@
 		DA85A5931F7113AC0A9546DA /* MCPSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8BEDF5407FEDA8CFA1A5410 /* MCPSettingsView.swift */; };
 		DC07EB4880CE71949338D465 /* SidebarTabTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8EF13DAB56720F7D0E89CF7 /* SidebarTabTests.swift */; };
 		DD13C4C6224DE5F5567E9FD4 /* StayGapFiller.swift in Sources */ = {isa = PBXBuildFile; fileRef = 627173B7336B482B71BD0695 /* StayGapFiller.swift */; };
+		E29A12A1E4408781F9C63BE1 /* LuxHostTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 265D90641023A39E8B7B2E9C /* LuxHostTests.swift */; };
 		E2C517938A94BCFC60717CC9 /* PlaceNameSuggester.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A19F7BC9CF304A702197F76 /* PlaceNameSuggester.swift */; };
 		E42C562EEF12DBE097E9C21B /* VisitNotifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65CCC73028B6C647F56ABDDB /* VisitNotifier.swift */; };
 		E66D1BEE5F9FBCF42FE283A2 /* MoveVisitView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 741CAABA8062F153C4D408E1 /* MoveVisitView.swift */; };
@@ -288,6 +290,7 @@
 		23B1FD9FB2E0EE4DEDC6C473 /* VisitTimingGuesserTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VisitTimingGuesserTests.swift; sourceTree = "<group>"; };
 		23DA5434853946FA3CE2CEE8 /* CaptureModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureModels.swift; sourceTree = "<group>"; };
 		24F64B96847236B8848F89D0 /* MCPPairingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPPairingTests.swift; sourceTree = "<group>"; };
+		265D90641023A39E8B7B2E9C /* LuxHostTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LuxHostTests.swift; sourceTree = "<group>"; };
 		27A603B8D2E85569C4F2AC40 /* TimelineApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimelineApp.swift; sourceTree = "<group>"; };
 		27DB2D73BEF1B63C8278F73E /* TimelineMacTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = TimelineMacTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		2C19FC9A38BE772453683563 /* MCPValue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPValue.swift; sourceTree = "<group>"; };
@@ -427,6 +430,7 @@
 				F3D570FD3C06A7239A56A812 /* GeoTests.swift */,
 				1692891C22F086F7BA2EFC90 /* LocalExportTests.swift */,
 				565E0F050CCB9118DAC611F5 /* LuxCompanionPoolTests.swift */,
+				265D90641023A39E8B7B2E9C /* LuxHostTests.swift */,
 				0809CE40B88079A889499141 /* ManualVisitSyncTests.swift */,
 				E0F49A8E7037AC3A6458AD93 /* MarkerMapTests.swift */,
 				3898D1067B77FFEBFE4EBE72 /* MCPHTTPTests.swift */,
@@ -1061,6 +1065,7 @@
 				893BAC3E9EAA11C4E9636968 /* GeoTests.swift in Sources */,
 				67058B211D8ECBDB38334062 /* LocalExportTests.swift in Sources */,
 				1994F8659D87D6274011F9E4 /* LuxCompanionPoolTests.swift in Sources */,
+				AFCE7046CA10AE6B8D70FE97 /* LuxHostTests.swift in Sources */,
 				96BD5D3EE3F3FC2BF78253FB /* MCPHTTPTests.swift in Sources */,
 				7A74D1B04FAE1EA6391CBF29 /* MCPPairingTests.swift in Sources */,
 				8C6052AB3315F0BF4385EB24 /* MCPServiceTests.swift in Sources */,
@@ -1100,6 +1105,7 @@
 				A0FC3C8AB26379B2D2DEFE7C /* GeoTests.swift in Sources */,
 				B3C48913289C760257E4D815 /* LocalExportTests.swift in Sources */,
 				D368D2E75BFD9CD1F6C3BC2C /* LuxCompanionPoolTests.swift in Sources */,
+				E29A12A1E4408781F9C63BE1 /* LuxHostTests.swift in Sources */,
 				944FD0185935A0A2DEA26606 /* MCPHTTPTests.swift in Sources */,
 				5A6A39CBB8B707C26054F239 /* MCPPairingTests.swift in Sources */,
 				A5B57248CF40DB0F390E75A6 /* MCPServiceTests.swift in Sources */,
