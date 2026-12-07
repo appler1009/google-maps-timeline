@@ -11,6 +11,8 @@ struct LuxPairedSession: Codable, Sendable {
     var deviceId: UUID
     /// Companion library ids Timeline should query for visit photos.
     var linkedLibraryIds: [String]
+    /// The Mac's address away from home, tried when it isn't on this Wi-Fi.
+    var remoteAddress: String? = nil
 }
 
 struct LuxVisitPhoto: Identifiable, Sendable {
@@ -40,7 +42,7 @@ final class LuxPhotoLink {
 
     private(set) var paired: LuxPairedSession?
     private(set) var libraries: [CompanionLibrary] = []
-    private(set) var statusMessage: String = "Looking for Lux…"
+    private(set) var statusMessage: String = "Looking for your Mac…"
     private(set) var isBusy = false
     private(set) var pendingPairingId: String?
     private(set) var pendingHost: LuxDiscoveredHost?
@@ -56,6 +58,8 @@ final class LuxPhotoLink {
 
     private var client: LuxCompanionClient?
     private var photoTask: Task<Void, Never>?
+    /// Only the newest connection attempt may say what the outcome was.
+    private var connectAttempt = 0
     /// Instant reopen: last successful strip set per day + linked libraries.
     private var dayStripCache: [String: [String: [LuxVisitPhoto]]] = [:]
     private static let defaultsKey = "lux.paired.session"
@@ -102,57 +106,92 @@ final class LuxPhotoLink {
         photoTask?.cancel()
     }
 
+    /// The Macs worth trying, in order: the paired one on this Wi-Fi (or, if its
+    /// name isn't there, whatever is, as a renamed Mac still has the pinned
+    /// certificate), then the saved address.
+    nonisolated static func hostsToTry(
+        for session: LuxPairedSession,
+        discovered: [LuxDiscoveredHost]
+    ) -> [LuxDiscoveredHost] {
+        let named = discovered.filter { $0.name == session.hostName }
+        var hosts = named.isEmpty ? discovered : named
+        if let address = session.remoteAddress, let remote = LuxDiscoveredHost.at(address: address) {
+            hosts.append(remote)
+        }
+        return hosts
+    }
+
     func reconnectIfPossible() async {
+        connectAttempt += 1
+        let attempt = connectAttempt
         guard let paired else {
-            statusMessage = browser.discovered.isEmpty ? "Looking for Lux…" : "Select Lux to pair"
+            statusMessage = browser.discovered.isEmpty ? "Looking for your Mac…" : "Select a Mac to pair"
             return
         }
-        guard let host = browser.discovered.first(where: { $0.name == paired.hostName })
-                ?? browser.discovered.first
-        else {
-            statusMessage = "Waiting for Lux (\(paired.hostName))…"
-            client = nil
-            return
-        }
-        let next = LuxCompanionClient(
-            endpoint: host.endpoint,
-            sessionToken: paired.sessionToken,
-            pinnedFingerprint: paired.tlsFingerprint
-        )
-        do {
-            _ = try await next.fetchInfo()
-            let libs = try await next.fetchLibraries()
-            client = next
-            libraries = libs
-            TimelineLog.info("lux libraries loaded", [
-                "count": "\(libs.count)",
-                "detail": libs.map {
-                    "\($0.displayName):protected=\($0.isProtected),unlocked=\($0.isUnlocked)"
-                }.joined(separator: "; "),
-            ])
-            if paired.linkedLibraryIds.isEmpty, let first = libs.first {
-                var updated = paired
-                updated.linkedLibraryIds = [first.id]
-                self.paired = updated
-                Self.saveSession(updated)
+        var failure: Error?
+        for host in Self.hostsToTry(for: paired, discovered: browser.discovered) {
+            let next = LuxCompanionClient(
+                endpoint: host.endpoint,
+                sessionToken: paired.sessionToken,
+                pinnedFingerprint: paired.tlsFingerprint
+            )
+            do {
+                _ = try await next.fetchInfo()
+                let libs = try await next.fetchLibraries()
+                guard attempt == connectAttempt else { return }
+                client = next
+                adopt(libs)
+                statusMessage = host.address == nil ? "Connected to \(host.name)" : "Connected at \(host.name)"
+                TimelineLog.info("lux connected", ["host": host.name, "libraries": "\(libs.count)"])
+                return
+            } catch {
+                guard attempt == connectAttempt else { return }
+                failure = error
+                TimelineLog.warning("lux reconnect failed", ["host": host.name, "error": error.localizedDescription])
             }
-            // Drop linked ids that are no longer open.
-            if var updated = self.paired {
-                let open = Set(libs.map(\.id))
-                let kept = updated.linkedLibraryIds.filter { open.contains($0) }
-                if kept != updated.linkedLibraryIds {
-                    updated.linkedLibraryIds = kept.isEmpty ? (libs.first.map { [$0.id] } ?? []) : kept
-                    self.paired = updated
-                    Self.saveSession(updated)
-                }
-            }
-            statusMessage = "Connected to \(host.name)"
-            TimelineLog.info("lux connected", ["host": host.name, "libraries": "\(libs.count)"])
-        } catch {
-            client = nil
-            statusMessage = error.localizedDescription
-            TimelineLog.warning("lux reconnect failed", ["error": error.localizedDescription])
         }
+        client = nil
+        let isOnWiFi = browser.discovered.contains { $0.name == paired.hostName }
+        if let failure, isOnWiFi {
+            statusMessage = failure.localizedDescription
+        } else {
+            statusMessage = "Can’t reach \(paired.hostName)"
+        }
+    }
+
+    /// Takes the connected Mac's open libraries, keeping what is linked where
+    /// it is still open and linking the first where nothing is.
+    private func adopt(_ libs: [CompanionLibrary]) {
+        libraries = libs
+        TimelineLog.info("lux libraries loaded", [
+            "count": "\(libs.count)",
+            "detail": libs.map {
+                "\($0.displayName):protected=\($0.isProtected),unlocked=\($0.isUnlocked)"
+            }.joined(separator: "; "),
+        ])
+        guard var updated = paired else { return }
+        let open = Set(libs.map(\.id))
+        let kept = updated.linkedLibraryIds.filter { open.contains($0) }
+        let linked = kept.isEmpty ? (libs.first.map { [$0.id] } ?? []) : kept
+        if linked != updated.linkedLibraryIds {
+            updated.linkedLibraryIds = linked
+            paired = updated
+            Self.saveSession(updated)
+        }
+    }
+
+    /// Saves (or, when blank, forgets) the address used away from home.
+    /// False when it isn't one.
+    @discardableResult
+    func setRemoteAddress(_ address: String) -> Bool {
+        guard var updated = paired else { return false }
+        let typed = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard typed.isEmpty || LuxDiscoveredHost.at(address: typed) != nil else { return false }
+        updated.remoteAddress = typed.isEmpty ? nil : typed
+        paired = updated
+        Self.saveSession(updated)
+        Task { await reconnectIfPossible() }
+        return true
     }
 
     func beginPairing(with host: LuxDiscoveredHost) async {
@@ -165,7 +204,7 @@ final class LuxPhotoLink {
         do {
             let started = try await client.pairBegin(deviceId: deviceId, deviceName: "Timeline")
             pendingPairingId = started.pairingId
-            statusMessage = "Enter the code shown in Lux"
+            statusMessage = "Enter the code shown on your Mac"
         } catch {
             pendingPairingId = nil
             statusMessage = error.localizedDescription
@@ -186,13 +225,25 @@ final class LuxPhotoLink {
             )
             let fingerprint = capture.fingerprint ?? session.tlsFingerprint
             let deviceId = paired?.deviceId ?? UUID()
-            let linked = [session.library.id]
+            // Switching Macs keeps the links; the connection drops the ones
+            // that aren't open there.
+            let linked = paired?.linkedLibraryIds ?? [session.library.id]
+            // A Mac reached by address is remembered by the name it gives
+            // itself, which is what Wi-Fi will list it as.
+            var hostName = host.name
+            if host.address != nil {
+                let info = try? await LuxCompanionClient(
+                    endpoint: host.endpoint, sessionToken: nil, pinnedFingerprint: fingerprint
+                ).fetchInfo()
+                hostName = info?.serverName ?? host.name
+            }
             let saved = LuxPairedSession(
-                hostName: host.name,
+                hostName: hostName,
                 sessionToken: session.sessionToken,
                 tlsFingerprint: fingerprint,
                 deviceId: deviceId,
-                linkedLibraryIds: linked
+                linkedLibraryIds: linked,
+                remoteAddress: host.address ?? (hostName == paired?.hostName ? paired?.remoteAddress : nil)
             )
             paired = saved
             Self.saveSession(saved)
@@ -206,6 +257,7 @@ final class LuxPhotoLink {
     }
 
     func unpair() {
+        connectAttempt += 1
         paired = nil
         client = nil
         libraries = []

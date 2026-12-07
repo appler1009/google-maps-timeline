@@ -74,6 +74,8 @@ struct TimelineAppScene: View {
                 applyPendingVisitChoice()
                 Task { await TimelineRecorder.shared.catchUp() }
                 CloudSyncController.shared.fetchNow()
+                // The phone may have left, or come back to, the Mac's Wi-Fi.
+                Task { await LuxPhotoLink.shared.reconnectIfPossible() }
             }
             #endif
             #if os(macOS)
@@ -195,8 +197,10 @@ struct TimelineAppScene: View {
                     }
                 }
             }
-            .onChange(of: LuxPhotoLink.shared.browser.discovered.count) { _, count in
-                TimelineLog.info("lux bonjour hosts", ["count": "\(count)"])
+            // The hosts, not their count: one Mac app replacing another leaves
+            // the count as it was.
+            .onChange(of: LuxPhotoLink.shared.browser.discovered) { _, hosts in
+                TimelineLog.info("lux bonjour hosts", ["count": "\(hosts.count)"])
                 guard !TimelineLaunch.isUITesting else { return }
                 Task { await LuxPhotoLink.shared.reconnectIfPossible() }
             }

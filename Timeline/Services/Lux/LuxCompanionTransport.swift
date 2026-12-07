@@ -24,7 +24,7 @@ enum LuxCompanionError: LocalizedError {
         case .serverError(_, let message): return message
         case .emptyResponse: return "Lux returned no data"
         case .timeout(let seconds, let phase): return "Timed out while \(phase) (\(seconds)s)"
-        case .certificateMismatch: return "Lux’s security identity changed — pair again."
+        case .certificateMismatch: return "The Mac’s security identity changed — pair again."
         case .notConnected: return "Lux is not connected"
         }
     }
