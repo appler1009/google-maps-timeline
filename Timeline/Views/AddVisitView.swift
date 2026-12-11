@@ -61,7 +61,7 @@ struct AddVisitView: View {
                         // that runs into the next afternoon cannot be entered.
                         // No `in: start...` either: a bounded time wheel wraps a
                         // step below the bound round to the other half of the day.
-                        DatePicker("Arrived", selection: $start, displayedComponents: [.date, .hourAndMinute])
+                        DatePicker("Arrived", selection: arrived, displayedComponents: [.date, .hourAndMinute])
                             .accessibilityIdentifier("add-visit-start")
                         DatePicker("Left", selection: $end, displayedComponents: [.date, .hourAndMinute])
                             .accessibilityIdentifier("add-visit-end")
@@ -118,6 +118,20 @@ struct AddVisitView: View {
     }
 
     private var timesAreInOrder: Bool { end >= start }
+
+    /// Arrived, as the person edits it. Moving it past Left carries Left along,
+    /// keeping the stay as long as it was, instead of leaving the two out of order.
+    /// Only this binding does it: the timing guess sets both ends itself.
+    private var arrived: Binding<Date> {
+        Binding(
+            get: { start },
+            set: { newStart in
+                let length = max(end.timeIntervalSince(start), 60)
+                start = newStart
+                if end < newStart { end = newStart.addingTimeInterval(length) }
+            }
+        )
+    }
 
     /// 11:59 PM on the day `date` falls in: the stay lasts until the day is over
     /// and stays on that day alone, so it cannot overlap the next day's own stay.
