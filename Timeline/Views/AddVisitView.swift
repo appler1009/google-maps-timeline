@@ -65,6 +65,9 @@ struct AddVisitView: View {
                             .accessibilityIdentifier("add-visit-start")
                         DatePicker("Left", selection: $end, displayedComponents: [.date, .hourAndMinute])
                             .accessibilityIdentifier("add-visit-end")
+                        Button("Rest of the day") { end = endOfDay(of: start) }
+                            .disabled(end == endOfDay(of: start))
+                            .accessibilityIdentifier("add-visit-rest-of-day")
                     } header: {
                         Text("When")
                     } footer: {
@@ -115,6 +118,14 @@ struct AddVisitView: View {
     }
 
     private var timesAreInOrder: Bool { end >= start }
+
+    /// 11:59 PM on the day `date` falls in: the stay lasts until the day is over
+    /// and stays on that day alone, so it cannot overlap the next day's own stay.
+    private func endOfDay(of date: Date) -> Date {
+        let calendar = Calendar.current
+        let nextMidnight = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: date)) ?? date
+        return nextMidnight.addingTimeInterval(-60)
+    }
 
     private var runsPastMidnight: Bool {
         Calendar.current.startOfDay(for: end) > Calendar.current.startOfDay(for: start)
